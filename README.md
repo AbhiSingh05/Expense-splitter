@@ -1,5 +1,7 @@
 # Hisaab
 
+**[Open the live app](https://expense-splitter-alpha-ten.vercel.app/)**
+
 A group expense splitter. Add shared expenses, see who owes whom, and settle up in few payments.
 Built with React, TypeScript and Vite. No backend: data stays in the browser's localStorage.
 

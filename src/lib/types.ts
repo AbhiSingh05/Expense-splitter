@@ -29,7 +29,8 @@ export interface Expense {
   bill?: Bill;
 }
 
-export interface Payment { id: string; from: string; to: string; amount: number; date: string }
+/** ref is the 12-digit UPI transaction number, when the person entered it. */
+export interface Payment { id: string; from: string; to: string; amount: number; date: string; ref?: string }
 
 export interface Group {
   id: string;

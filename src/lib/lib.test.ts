@@ -6,7 +6,7 @@ import { parseState, sampleState, summaryText, withDefaultNames } from "./store"
 
 import { backupName, fingerprint, isUntouched, makeBackup, mergeBackup, readBackup } from "./backup";
 import { billShares, blankBill, readBill, type BillDraft } from "./bill";
-import { isUpiId, upiLink } from "./upi";
+import { findRef, isUpiId, upiLink } from "./upi";
 
 const sum = (v: number[]) => v.reduce((a, b) => a + b, 0);
 const group = () => sampleState(new Date(2027, 0, 5)).groups[0]!;
@@ -93,6 +93,12 @@ describe("upi", () => {
     const url = new URL(upiLink({ name: "Asha & Co" }, "asha@okaxis", 227505, "Goa trip #1 & more"));
     expect(Object.fromEntries(url.searchParams)).toEqual({ pa: "asha@okaxis", pn: "Asha Co", am: "2275.05", cu: "INR", tn: "Goa trip 1 more" });
     expect(url.href).not.toContain("+");
+  });
+  it("finds the transaction number in a bank message", () => {
+    expect(findRef("412345678901")).toBe("412345678901");
+    expect(findRef("4123 4567 8901")).toBe("412345678901");
+    expect(findRef("Rs.1.00 credited to A/c XX1234 on 01-01-27 by UPI ref No 412345678901. -Bank")).toBe("412345678901");
+    for (const bad of ["", "12345", "4123456789012", "T2701011126"]) expect(findRef(bad)).toBeNull();
   });
   it("does not send a default or non-Latin name", () => {
     for (const name of ["You", "Person 2", "आशा"]) expect(upiLink({ name }, "asha@okaxis", 100, "हिसाब")).toBe("upi://pay?pa=asha@okaxis&pn=asha%40okaxis&am=1.00&cu=INR&tn=Hisaab");

@@ -3,6 +3,9 @@ import type { Member } from "./types";
 /** name@bank, such as asha@okaxis or 9000000000@upi. Checks the shape, not that it exists. */
 export const isUpiId = (text: string) => /^[a-z0-9][a-z0-9._-]{1,255}@[a-z][a-z0-9]{1,63}$/i.test(text.trim());
 
+/** Finds the 12-digit transaction number (UTR) in what was typed, or in a pasted bank message. */
+export const findRef = (text: string) => /(?<!\d)\d{12}(?!\d)/.exec(text.replace(/(?<=\d) (?=\d{4}(?!\d))/g, ""))?.[0] ?? null;
+
 /** UPI apps are strict about these fields, so keep plain letters, digits and spaces. */
 const plain = (text: string, max: number) => text.replace(/[^a-z0-9 ]/gi, " ").replace(/\s+/g, " ").trim().slice(0, max).trim();
 

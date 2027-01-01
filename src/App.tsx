@@ -90,6 +90,19 @@ export default function App() {
     if (!settle(balancesOf(paid)).length) setPetals((n) => n + 1);
     edit(() => paid, "Payment recorded");
   };
+  /** UPI payments are saved at once, while the dialog shows a receipt. Undo and petals wait until it closes. */
+  const beforeUpi = useRef<State | null>(null);
+  const recordUpi = (p: Payment) => {
+    beforeUpi.current = state;
+    setToast(null);
+    setState({ ...state, groups: state.groups.map((g) => (g.id === group!.id ? { ...g, payments: [...g.payments, p] } : g)) });
+  };
+  const closeUpi = (recorded: boolean) => {
+    setOpen(null);
+    if (!recorded) return;
+    setToast({ text: "Payment recorded", undo: beforeUpi.current! });
+    if (!settle(balancesOf(group!)).length) setPetals((n) => n + 1);
+  };
   /** Saved while typing, because opening a UPI app can close this page. */
   const rememberUpi = (id: string, upi: string) => {
     const old = group!.members.find((m) => m.id === id)?.upi ?? "";
@@ -190,7 +203,7 @@ export default function App() {
           onSave={recordPayment} />
       )}
       {open?.kind === "upi" && group && (
-        <UpiDialog draft={open.draft} group={group} onClose={() => setOpen(null)} onSave={recordPayment}
+        <UpiDialog draft={open.draft} group={group} onRecord={recordUpi} onClose={closeUpi}
           onChange={(draft) => { setOpen({ kind: "upi", draft }); rememberUpi(draft.to, draft.upi.trim()); }} />
       )}
 
@@ -346,7 +359,7 @@ function Records({ group, query, onQuery, onOpen, onRemove, onRemovePayment }: R
     const q = query.trim().toLowerCase();
     const rows = [
       ...group.expenses.map((e) => ({ date: e.date, text: `${e.title} ${e.category} ${find(e.paidBy)}`, expense: e, payment: null })),
-      ...group.payments.map((p) => ({ date: p.date, text: `payment ${find(p.from)} ${find(p.to)}`, expense: null, payment: p })),
+      ...group.payments.map((p) => ({ date: p.date, text: `payment ${find(p.from)} ${find(p.to)} ${p.ref ?? ""}`, expense: null, payment: p })),
     ].filter((r) => r.text.toLowerCase().includes(q)).reverse().sort((a, b) => b.date.localeCompare(a.date));
     const byDate = new Map<string, typeof rows>();
     for (const r of rows) byDate.set(r.date, [...(byDate.get(r.date) ?? []), r]);
@@ -378,7 +391,7 @@ function Records({ group, query, onQuery, onOpen, onRemove, onRemovePayment }: R
             ) : p && (
               <SwipeRow key={p.id} id={p.id} onDelete={() => onRemovePayment(p.id)}><div className="row paid">
                 <svg className="cat" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
-                <span><b>{name(p.from)} paid {name(p.to)}</b><small>Payment</small></span>
+                <span><b>{name(p.from)} paid {name(p.to)}</b><small>{p.ref ? `UPI no. ${p.ref}` : "Payment"}</small></span>
                 <span><b>{formatMoney(p.amount)}</b></span>
                 <button className="icon" aria-label={`Delete payment from ${name(p.from)} to ${name(p.to)}`} onClick={() => onRemovePayment(p.id)}><Cross /></button>
               </div></SwipeRow>

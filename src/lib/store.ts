@@ -85,7 +85,8 @@ function isGroup(g: Group): boolean {
       && ids.has(e.paidBy) && CATEGORIES.includes(e.category) && SPLIT_MODES.includes(e.mode)
       && Object.entries(e.split).length > 0 && Object.entries(e.split).every(([id, v]) => ids.has(id) && isAmount(v))
       && addsUp(e, ids))
-    && g.payments.every((p) => ids.has(p.from) && ids.has(p.to) && isAmount(p.amount) && typeof p.date === "string");
+    && g.payments.every((p) => ids.has(p.from) && ids.has(p.to) && isAmount(p.amount) && typeof p.date === "string"
+      && (p.ref === undefined || typeof p.ref === "string"));
 }
 
 /** Saved text back to state. Null if it is missing or damaged. */

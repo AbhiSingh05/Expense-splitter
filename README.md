@@ -10,7 +10,8 @@ Built with React, TypeScript and Vite. No backend: data stays in the browser's l
 - Split equally, by exact amounts, by percent or by shares
 - Split a restaurant bill by item, with tax, tip and discount shared in proportion
 - Balance chart, settle-up list, partial payments, category totals
-- Pay by UPI: a QR code with the amount filled in, and a link that opens a UPI app on phones
+- Pay by UPI: a QR code with the amount filled in, and a link that opens a UPI app on phones,
+  then a receipt with the transaction number once you confirm the payment
 - Backup to a JSON file and restore it, by adding groups or replacing everything
 - Search, edit, undo, copy a summary or open it in WhatsApp
 - Motion that explains changes: bars grow from zero, rows slide to their new place, numbers roll.

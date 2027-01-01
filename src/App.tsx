@@ -1,0 +1,391 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Avatar } from "./components/Avatar";
+import { BackupDialog } from "./components/BackupDialog";
+import { BottomNav, type View } from "./components/BottomNav";
+import { CategoryIcon } from "./components/CategoryIcon";
+import { Cross } from "./components/Dialog";
+import { ExpenseDialog } from "./components/ExpenseDialog";
+import { blankGroup, GroupDialog, type GroupDraft } from "./components/GroupDialog";
+import { GroupsSheet } from "./components/GroupsSheet";
+import { PaymentDialog, type PaymentDraft } from "./components/PaymentDialog";
+import { SwipeRow } from "./components/SwipeRow";
+import { Petals, Toran } from "./components/Toran";
+import { UpiDialog, type UpiDraft } from "./components/UpiDialog";
+import { isUpiId } from "./lib/upi";
+import { blankDraft, draftFrom, newId, today, type ExpenseDraft } from "./lib/draft";
+import { balancesOf, settle, sharesOf } from "./lib/ledger";
+import { formatMoney, moneyInput } from "./lib/money";
+import { fingerprint, loadMark, saveMark } from "./lib/backup";
+import { useCountUp, useFlip } from "./lib/motion";
+import { KEY, load, parseState, save, summaryText } from "./lib/store";
+import { CATEGORIES, type Group, type Payment, type State } from "./lib/types";
+
+type Open =
+  | { kind: "expense"; draft: ExpenseDraft }
+  | { kind: "groups" }
+  | { kind: "backup" }
+  | { kind: "group"; draft: GroupDraft }
+  | { kind: "payment"; draft: PaymentDraft }
+  | { kind: "upi"; draft: UpiDraft };
+/** Chrome's install prompt, which TypeScript does not know about. */
+type InstallEvent = Event & { prompt: () => Promise<unknown> };
+
+const dateLabel = (iso: string) => {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y!, m! - 1, d).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
+};
+
+export default function App() {
+  const [state, setState] = useState<State>(load);
+  const [open, setOpen] = useState<Open | null>(null);
+  const [query, setQuery] = useState("");
+  const [view, setView] = useState<View>("balances");
+  const [install, setInstall] = useState<InstallEvent | null>(null);
+  const [toast, setToast] = useState<{ text: string; undo?: State } | null>(null);
+  const [stored, setStored] = useState(true);
+  const [petals, setPetals] = useState(0);
+  useEffect(() => {
+    if (!petals) return;
+    const timer = setTimeout(() => setPetals(0), 4800);
+    return () => clearTimeout(timer);
+  }, [petals]);
+
+  useEffect(() => { setStored(save(state)); }, [state]);
+  useEffect(() => {
+    const sync = (e: StorageEvent) => {
+      const next = e.key === KEY ? parseState(e.newValue) : null;
+      if (next) setState((now) => ({ ...next, active: now.active }));
+    };
+    addEventListener("storage", sync);
+    return () => removeEventListener("storage", sync);
+  }, []);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 7000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  useEffect(() => {
+    const offer = (e: Event) => { e.preventDefault(); setInstall(e as InstallEvent); };
+    const done = () => setInstall(null);
+    addEventListener("beforeinstallprompt", offer);
+    addEventListener("appinstalled", done);
+    return () => { removeEventListener("beforeinstallprompt", offer); removeEventListener("appinstalled", done); };
+  }, []);
+  useEffect(() => { scrollTo(0, 0); }, [view]);
+
+  const group = state.groups.find((g) => g.id === state.active) ?? state.groups[0];
+
+  /** Every change goes through here. Undo puts back the state from just before it. */
+  const commit = (next: State, text: string) => {
+    setToast({ text, undo: state });
+    setState(next);
+    setOpen(null);
+  };
+  const edit = (change: (g: Group) => Group, text: string) =>
+    commit({ ...state, groups: state.groups.map((g) => (g.id === group!.id ? change(g) : g)) }, text);
+
+  const recordPayment = (p: Payment) => {
+    const paid = { ...group!, payments: [...group!.payments, p] };
+    if (!settle(balancesOf(paid)).length) setPetals((n) => n + 1);
+    edit(() => paid, "Payment recorded");
+  };
+  /** Saved while typing, because opening a UPI app can close this page. */
+  const rememberUpi = (id: string, upi: string) => {
+    const old = group!.members.find((m) => m.id === id)?.upi ?? "";
+    if (upi === old || (upi && !isUpiId(upi))) return;
+    setToast(null); // an older Undo would bring the old ID back
+    setState({
+      ...state,
+      groups: state.groups.map((g) => (g.id !== group!.id ? g
+        : { ...g, members: g.members.map((m) => (m.id === id ? { ...m, upi: upi || undefined } : m)) })),
+    });
+  };
+
+  const saveGroup = (d: GroupDraft) => {
+    if (d.id) return edit((g) => ({ ...g, name: d.name, me: d.me, members: d.members }), "Group saved");
+    const id = newId();
+    setQuery("");
+    setView("balances");
+    commit({
+      active: id,
+      groups: [...state.groups, { id, name: d.name, me: d.me, members: d.members, expenses: [], payments: [] }],
+    }, `${d.name} created`);
+  };
+
+  const [mark, setMark] = useState(loadMark);
+  const print = useMemo(() => fingerprint(state), [state]);
+  const backupDay = mark && dateLabel(today(new Date(mark.at)));
+  const backupStatus = !mark ? "Not backed up yet." : mark.print === print ? `Backed up on ${backupDay}.` : `Changed since the backup on ${backupDay}.`;
+  const openBackup = () => setOpen({ kind: "backup" });
+
+  const pick = (active: string) => { setState({ ...state, active }); setQuery(""); setToast(null); setOpen(null); };
+  const addExpense = () => setOpen({ kind: "expense", draft: blankDraft(group!) });
+
+  return (
+    <div className="app" data-view={group ? view : "balances"}>
+      <div className="band">
+        <nav aria-label="Groups">
+          <strong>Hisaab</strong>
+          <Tabs groups={state.groups} active={group?.id}
+            onPick={pick} onNew={() => setOpen({ kind: "group", draft: blankGroup() })} />
+          {group && <button className="switch" aria-haspopup="dialog" onClick={() => setOpen({ kind: "groups" })}>
+            <span>{group.name}</span><svg viewBox="0 0 24 24" role="img" aria-label="Change group"><path d="M6 9l6 6 6-6" /></svg></button>}
+        </nav>
+        <Toran />
+        {group ? <Hero group={group} onEdit={() => setOpen({ kind: "group", draft: { id: group.id, name: group.name, me: group.me, members: group.members } })}
+          onAdd={addExpense} />
+          : <header className="hero empty"><div><h1>Start a shared account</h1><p>Make a group for a trip, a flat or a dinner.</p>
+            <button className="add" onClick={() => setOpen({ kind: "group", draft: blankGroup() })}>New group</button>
+            <button className="line" onClick={openBackup}>Restore a backup</button></div></header>}
+      </div>
+
+      {!stored && <p className="notice" role="status">This browser is blocking storage, so your changes will be lost when you close the page.</p>}
+
+      {group && (
+        <main>
+          <Settle group={group} onUpi={(draft) => setOpen({ kind: "upi", draft })} onPay={(draft) => setOpen({ kind: "payment", draft })} onMessage={(text) => setToast({ text })} />
+          <Records group={group} query={query} onQuery={setQuery}
+            onOpen={(draft) => setOpen({ kind: "expense", draft })}
+            onRemove={(id) => edit((g) => ({ ...g, expenses: g.expenses.filter((e) => e.id !== id) }), "Expense deleted")}
+            onRemovePayment={(id) => edit((g) => ({ ...g, payments: g.payments.filter((p) => p.id !== id) }), "Payment deleted")} />
+          <p className="foot">{["goa", "flat"].includes(group.id) && "This group is sample data: edit it or delete it. "}
+            Everything is saved in this browser only, and nothing is sent to a server. {backupStatus}{" "}
+            <button className="text" onClick={openBackup}>Back up or restore</button>{" "}
+            {install && <button className="text" onClick={() => { void install.prompt(); setInstall(null); }}>Install as an app</button>}</p>
+        </main>
+      )}
+
+      {group && <BottomNav view={view} due={settle(balancesOf(group)).length} onView={setView} onAdd={addExpense} />}
+
+      {open?.kind === "groups" && (
+        <GroupsSheet groups={state.groups} active={group?.id} onClose={() => setOpen(null)} onPick={pick}
+          onBackup={openBackup} onNew={() => setOpen({ kind: "group", draft: blankGroup() })} />
+      )}
+      {open?.kind === "backup" && (
+        <BackupDialog state={state} status={backupStatus} onClose={() => setOpen(null)}
+          onSaved={() => { const next = { at: new Date().toISOString(), print }; saveMark(next); setMark(next); }}
+          onRestore={(next, text) => { setQuery(""); setView("balances"); commit(next, text); }} />
+      )}
+
+      {open?.kind === "expense" && group && (
+        <ExpenseDialog draft={open.draft} members={group.members} onClose={() => setOpen(null)}
+          onChange={(draft) => setOpen({ kind: "expense", draft })}
+          onSave={(x) => { setView("expenses"); setQuery(""); edit((g) => ({
+            ...g, expenses: g.expenses.some((e) => e.id === x.id) ? g.expenses.map((e) => (e.id === x.id ? x : e)) : [...g.expenses, x],
+          }), open.draft.id ? "Expense saved" : `${x.title} added`); }}
+          onDelete={(id) => edit((g) => ({ ...g, expenses: g.expenses.filter((e) => e.id !== id) }), "Expense deleted")} />
+      )}
+      {open?.kind === "group" && (
+        <GroupDialog draft={open.draft} group={open.draft.id ? group : undefined} onClose={() => setOpen(null)}
+          onChange={(draft) => setOpen({ kind: "group", draft })} onSave={saveGroup}
+          onDelete={() => {
+            const groups = state.groups.filter((g) => g !== group);
+            commit({ groups, active: groups[0]?.id ?? "" }, `${group!.name} deleted`);
+          }} />
+      )}
+      {open?.kind === "payment" && group && (
+        <PaymentDialog draft={open.draft} members={group.members} onClose={() => setOpen(null)}
+          onChange={(draft) => setOpen({ kind: "payment", draft })}
+          onSave={recordPayment} />
+      )}
+      {open?.kind === "upi" && group && (
+        <UpiDialog draft={open.draft} group={group} onClose={() => setOpen(null)} onSave={recordPayment}
+          onChange={(draft) => { setOpen({ kind: "upi", draft }); rememberUpi(draft.to, draft.upi.trim()); }} />
+      )}
+
+      <div className="toast" role="status">
+        {toast && <p key={toast.text}>{toast.text}{toast.undo && <button onClick={() => { setState(toast.undo!); setToast(null); }}>Undo</button>}</p>}
+      </div>
+      {petals > 0 && <Petals key={petals} />}
+    </div>
+  );
+}
+
+const nameIn = (group: Group) => (id: string) => group.members.find((m) => m.id === id)?.name ?? "?";
+
+interface TabsProps { groups: Group[]; active: string | undefined; onPick: (id: string) => void; onNew: () => void }
+
+/** Group switcher. One white pill slides to the open group. */
+function Tabs({ groups, active, onPick, onNew }: TabsProps) {
+  const box = useRef<HTMLDivElement>(null);
+  const pill = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const tab = box.current!.querySelector<HTMLElement>("[aria-current]");
+    pill.current!.hidden = !tab;
+    if (!tab) return;
+    const place = () => {
+      pill.current!.style.width = `${tab.offsetWidth}px`;
+      pill.current!.style.transform = `translateX(${tab.offsetLeft}px)`;
+    };
+    place();
+    box.current!.scrollTo({ left: tab.offsetLeft - 40 });
+    const resize = new ResizeObserver(place); // the web font can change the width later
+    resize.observe(tab);
+    return () => resize.disconnect();
+  }, [active, groups]);
+  return (
+    <div className="tabs" ref={box}>
+      <i className="pill" ref={pill} />
+      {groups.map((g) => (
+        <button key={g.id} aria-current={g.id === active ? "page" : undefined} onClick={() => onPick(g.id)}>{g.name}</button>
+      ))}
+      <button className="new" onClick={onNew}>New group</button>
+    </div>
+  );
+}
+
+function Hero({ group, onEdit, onAdd }: { group: Group; onEdit: () => void; onAdd: () => void }) {
+  const balances = balancesOf(group);
+  const mine = balances[group.me] ?? 0;
+  const total = group.expenses.reduce((sum, e) => sum + e.amount, 0);
+  const most = Math.max(1, ...Object.values(balances).map(Math.abs));
+  const meName = nameIn(group)(group.me);
+  const you = meName === "You";
+  const figure = useCountUp(Math.abs(mine), formatMoney);
+  const list = useFlip<HTMLUListElement>(group.id);
+  return (
+    <header className="hero">
+      <div>
+        <h1>{group.name}</h1>
+        <p className="mine">
+          <span>{mine > 0 ? `${meName} ${you ? "get" : "gets"} back` : mine < 0 ? `${meName} ${you ? "owe" : "owes"}` : `${meName} ${you ? "are" : "is"} settled up`}</span>
+          <b><span className="sr">{formatMoney(Math.abs(mine))}</span><span ref={figure} aria-hidden="true" /></b>
+        </p>
+        <p>{formatMoney(total)} spent by {group.members.length} people</p>
+        <div className="actions">
+          <button className="add" onClick={onAdd}>Add expense</button>
+          <button className="line" onClick={onEdit}>Edit group</button>
+        </div>
+      </div>
+      <section aria-label="Balances">
+        <div className="sides" aria-hidden="true"><span>Owes</span><span>Gets back</span></div>
+        <ul className="balances" key={group.id} ref={list}>
+          {[...group.members].sort((a, b) => balances[b.id]! - balances[a.id]!).map((m) => {
+            const net = balances[m.id]!;
+            return (
+              <li key={m.id} data-flip={m.id} className={net > 0 ? "plus" : net < 0 ? "minus" : "zero"}>
+                <i style={{ width: `${(Math.abs(net) / most) * 50}%` }} />
+                <div><Avatar members={group.members} id={m.id} />
+                  <p><b>{m.name}</b> <span className="sr">{net > 0 ? "gets back" : net < 0 ? "owes" : ""}</span> <em>{net ? formatMoney(Math.abs(net)) : "Settled"}</em></p></div>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    </header>
+  );
+}
+
+function Settle({ group, onUpi, onPay, onMessage }: { group: Group; onUpi: (d: UpiDraft) => void; onPay: (d: PaymentDraft) => void; onMessage: (text: string) => void }) {
+  const transfers = settle(balancesOf(group));
+  const name = nameIn(group);
+  const text = summaryText(group);
+  const list = useFlip<HTMLUListElement>(group.id);
+  const spent = CATEGORIES
+    .map((c) => ({ c, sum: group.expenses.reduce((s, e) => s + (e.category === c ? e.amount : 0), 0) }))
+    .filter((x) => x.sum).sort((a, b) => b.sum - a.sum);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); onMessage("Summary copied"); }
+    catch { onMessage("Copying is blocked here. Use WhatsApp instead."); }
+  };
+  return (
+    <aside>
+      <section className="slip">
+        <h2>Settle up</h2>
+        {transfers.length ? (
+          <ul className="transfers" ref={list}>
+            {transfers.map((t) => (
+              <li key={t.from + t.to} data-flip={t.from + t.to}>
+                <p><Avatar members={group.members} id={t.from} /><span>{name(t.from)}</span><svg viewBox="0 0 40 12" role="img" aria-label="pays"><path d="M1 6h37M33 1l5 5-5 5" /></svg><Avatar members={group.members} id={t.to} /><span>{name(t.to)}</span></p>
+                <b>{formatMoney(t.amount)}</b>
+                <button className="upi-pay" aria-label={`UPI payment from ${name(t.from)} to ${name(t.to)}`}
+                  onClick={() => onUpi({ from: t.from, to: t.to, amount: moneyInput(t.amount), upi: group.members.find((m) => m.id === t.to)?.upi ?? "" })}>
+                  {t.from === group.me ? "Pay by UPI" : t.to === group.me ? "Get QR" : "UPI"}</button>
+                <button className="mark" onClick={() => onPay({ from: t.from, to: t.to, amount: moneyInput(t.amount), date: today() })}
+                  aria-label={`Record payment from ${name(t.from)} to ${name(t.to)}`}>Mark paid</button>
+              </li>
+            ))}
+          </ul>
+        ) : group.expenses.length ? (
+          <div className="settled"><strong aria-hidden="true">Paid in full</strong><p>All settled. Nobody owes anything.</p></div>
+        ) : <p className="calm">Add an expense and the payments will show up here.</p>}
+        <div className="share">
+          <button onClick={copy}>Copy summary</button>
+          <a href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer">Send on WhatsApp</a>
+          <button onClick={() => onPay({ from: group.me, to: group.members.find((m) => m.id !== group.me)!.id, amount: "", date: today() })}>Other payment</button>
+        </div>
+      </section>
+      {spent.length > 0 && (
+        <section>
+          <h2>Where it went</h2>
+          <ul className="spent" key={group.id}>
+            {spent.map(({ c, sum }) => (
+              <li key={c}><CategoryIcon name={c} /><span>{c}</span><b>{formatMoney(sum)}</b><i style={{ width: `${(sum / spent[0]!.sum) * 100}%` }} /></li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </aside>
+  );
+}
+
+interface RecordsProps {
+  group: Group;
+  query: string;
+  onQuery: (q: string) => void;
+  onOpen: (d: ExpenseDraft) => void;
+  onRemove: (id: string) => void;
+  onRemovePayment: (id: string) => void;
+}
+
+function Records({ group, query, onQuery, onOpen, onRemove, onRemovePayment }: RecordsProps) {
+  const name = nameIn(group);
+  const days = useMemo(() => {
+    const find = nameIn(group);
+    const q = query.trim().toLowerCase();
+    const rows = [
+      ...group.expenses.map((e) => ({ date: e.date, text: `${e.title} ${e.category} ${find(e.paidBy)}`, expense: e, payment: null })),
+      ...group.payments.map((p) => ({ date: p.date, text: `payment ${find(p.from)} ${find(p.to)}`, expense: null, payment: p })),
+    ].filter((r) => r.text.toLowerCase().includes(q)).reverse().sort((a, b) => b.date.localeCompare(a.date));
+    const byDate = new Map<string, typeof rows>();
+    for (const r of rows) byDate.set(r.date, [...(byDate.get(r.date) ?? []), r]);
+    return [...byDate];
+  }, [group, query]);
+  const list = useFlip<HTMLElement>(`${group.id}|${query}`, true);
+  const any = group.expenses.length + group.payments.length > 0;
+  return (
+    <section className="records" ref={list}>
+      <div className="records-head">
+        <h2>Expenses</h2>
+        {any && <input id="search" type="search" aria-label="Search expenses" placeholder="Search by name, person or category" value={query} onChange={(e) => onQuery(e.target.value)} />}
+      </div>
+      {any && <p className="swipe-hint">Swipe a row left to delete it, or tap an expense to edit it.</p>}
+      {!any && <p className="calm">No expenses yet. Add the first one and choose who shares it.</p>}
+      {any && !days.length && <p className="calm">Nothing matches “{query}”.</p>}
+      {days.map(([date, rows]) => (
+        <div key={date}>
+          <h3 data-flip={date}>{dateLabel(date)}</h3>
+          <ul>
+            {rows.map(({ expense: e, payment: p }) => e ? (
+              <SwipeRow key={e.id} id={e.id} onDelete={() => onRemove(e.id)}>
+                <button className="row" onClick={() => onOpen(draftFrom(e, group.members))}>
+                  <CategoryIcon name={e.category} />
+                  <span><b>{e.title}</b><small><Avatar members={group.members} id={e.paidBy} />{name(e.paidBy)} paid, {e.bill ? `${e.bill.items.length} item${e.bill.items.length === 1 ? "" : "s"}, ` : ""}split {Object.keys(e.split).length === 1 ? `to ${name(Object.keys(e.split)[0]!)}` : `${Object.keys(e.split).length} ways`}</small></span>
+                  <span><b>{formatMoney(e.amount)}</b><small>{sharesOf(e)[group.me] ? `${name(group.me) === "You" ? "Your" : `${name(group.me)}'s`} share ${formatMoney(sharesOf(e)[group.me]!)}` : "Not in this one"}</small></span>
+                </button>
+              </SwipeRow>
+            ) : p && (
+              <SwipeRow key={p.id} id={p.id} onDelete={() => onRemovePayment(p.id)}><div className="row paid">
+                <svg className="cat" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+                <span><b>{name(p.from)} paid {name(p.to)}</b><small>Payment</small></span>
+                <span><b>{formatMoney(p.amount)}</b></span>
+                <button className="icon" aria-label={`Delete payment from ${name(p.from)} to ${name(p.to)}`} onClick={() => onRemovePayment(p.id)}><Cross /></button>
+              </div></SwipeRow>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </section>
+  );
+}

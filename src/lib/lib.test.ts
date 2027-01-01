@@ -1,0 +1,196 @@
+import { describe, expect, it } from "vitest";
+import { blankDraft, changeMode, draftFrom, readSplit, toExpense, today } from "./draft";
+import { balancesOf, isUsed, settle, sharesOf } from "./ledger";
+import { allocate, formatMoney, parseMoney } from "./money";
+import { parseState, sampleState, summaryText, withDefaultNames } from "./store";
+
+import { backupName, fingerprint, isUntouched, makeBackup, mergeBackup, readBackup } from "./backup";
+import { billShares, blankBill, readBill, type BillDraft } from "./bill";
+import { isUpiId, upiLink } from "./upi";
+
+const sum = (v: number[]) => v.reduce((a, b) => a + b, 0);
+const group = () => sampleState(new Date(2027, 0, 5)).groups[0]!;
+
+describe("money", () => {
+  it("reads typed amounts exactly", () => {
+    expect(parseMoney("1,250.50")).toBe(125050);
+    expect(parseMoney("₹ 0.07")).toBe(7);
+    expect(parseMoney("19.99")).toBe(1999);
+    for (const bad of ["", "-5", "1.234", "abc", "1e5", ".", "99999999999"]) expect(parseMoney(bad)).toBeNull();
+  });
+  it("uses Indian digit grouping", () => expect(formatMoney(12345600)).toBe("₹1,23,456"));
+  it("never loses a paisa", () => {
+    expect(allocate(10000, [1, 1, 1])).toEqual([3334, 3333, 3333]);
+    for (let n = 1; n < 400; n++) {
+      const weights = Array.from({ length: 1 + (n % 7) }, (_, i) => 1 + ((n * (i + 3)) % 11));
+      expect(sum(allocate(n * 137, weights))).toBe(n * 137);
+    }
+  });
+});
+
+describe("ledger", () => {
+  it("splits by shares", () =>
+    expect(sharesOf({ amount: 40000, mode: "shares", split: { a: 1, b: 3 } })).toEqual({ a: 10000, b: 30000 }));
+  it("keeps balances at zero in total", () => expect(sum(Object.values(balancesOf(group())))).toBe(0));
+  it("settles every balance in at most n - 1 payments", () => {
+    let seed = 7;
+    const random = () => (seed = (seed * 48271) % 2147483647);
+    for (let round = 0; round < 300; round++) {
+      const values = Array.from({ length: 1 + (random() % 8) }, () => (random() % 20001) - 10000);
+      values.push(-sum(values));
+      const net = Object.fromEntries(values.map((v, i) => [`m${i}`, v]));
+      const transfers = settle(net);
+      expect(transfers.length).toBeLessThan(values.length);
+      for (const t of transfers) {
+        expect(t.amount).toBeGreaterThan(0);
+        net[t.from]! += t.amount;
+        net[t.to]! -= t.amount;
+      }
+      expect(Object.values(net).every((v) => v === 0)).toBe(true);
+    }
+  });
+  it("pairs equal and opposite balances", () =>
+    expect(settle({ a: -500, b: -300, c: 300, d: 500 })).toHaveLength(2));
+  it("protects people who have records", () => {
+    expect(isUsed(group(), "p4")).toBe(true);
+    expect(isUsed(group(), "nobody")).toBe(false);
+  });
+});
+
+describe("expense form", () => {
+  const g = group();
+  const base = { ...blankDraft(g), title: "Lunch", amount: "100" };
+  it("saves an equal split", () => {
+    const r = toExpense(base, g.members);
+    expect(r.ok && r.expense.amount).toBe(10000);
+  });
+  it("starts every split type in a valid state", () => {
+    for (const mode of ["equal", "exact", "percent", "shares"] as const)
+      expect(readSplit(changeMode({ ...base, amount: "100.01" }, mode, g.members), g.members).ok).toBe(true);
+  });
+  it("explains what is missing", () => {
+    const exact = changeMode(base, "exact", g.members);
+    const r = readSplit({ ...exact, amount: "120" }, g.members);
+    expect(!r.ok && r.error).toBe("₹20 still to assign.");
+    expect(toExpense({ ...base, title: " " }, g.members).ok).toBe(false);
+    expect(readSplit({ ...base, on: {} }, g.members).ok).toBe(false);
+  });
+  it("opens a saved expense unchanged", () => {
+    for (const e of g.expenses) {
+      const r = toExpense(draftFrom(e, g.members), g.members);
+      expect(r.ok && r.expense).toEqual(e);
+    }
+  });
+  it("uses the local date", () => expect(today(new Date(2027, 0, 5, 0, 30))).toBe("2027-01-05"));
+});
+
+describe("upi", () => {
+  it("checks the shape of an ID", () => {
+    for (const good of ["asha@okaxis", "9000000000@upi", " a.b-c_d@ybl "]) expect(isUpiId(good)).toBe(true);
+    for (const bad of ["", "asha", "@upi", "asha@", "a b@upi", "asha@example.com", "x@upi&am=1", "asha@@upi"]) expect(isUpiId(bad)).toBe(false);
+  });
+  it("writes an exact amount and safe text", () => {
+    const url = new URL(upiLink({ name: "Asha & Co" }, "asha@okaxis", 227505, "Goa trip #1 & more"));
+    expect(Object.fromEntries(url.searchParams)).toEqual({ pa: "asha@okaxis", pn: "Asha Co", am: "2275.05", cu: "INR", tn: "Goa trip 1 more" });
+    expect(url.href).not.toContain("+");
+  });
+  it("does not send a default or non-Latin name", () => {
+    for (const name of ["You", "Person 2", "आशा"]) expect(upiLink({ name }, "asha@okaxis", 100, "हिसाब")).toBe("upi://pay?pa=asha@okaxis&pn=asha%40okaxis&am=1.00&cu=INR&tn=Hisaab");
+  });
+});
+
+describe("item bills", () => {
+  const g = group();
+  const item = (name: string, amount: string, who: string[]) => ({ id: name, name, amount, who });
+  const draft = (patch: Partial<BillDraft>): BillDraft => ({ ...blankBill(g.members), ...patch });
+  const dinner = draft({
+    items: [item("Biryani", "300", ["you"]), item("Naan", "200", ["you", "p2"]), item("", "", ["you"])],
+    tax: { value: "5", percent: true }, tip: { value: "50", percent: false }, discount: { value: "10", percent: true },
+  });
+  const form = { ...blankDraft(g), title: "Dinner", mode: "items" as const, bill: dinner };
+  it("shares tax, tip and discount by what each person had", () => {
+    const r = readBill(dinner, g.members);
+    // items 500, discount 50, tax 5% of 450 = 22.50, tip 50: total 522.50, shared 400 : 100
+    expect(r.ok && r.bill).toMatchObject({ tax: 2250, tip: 5000, discount: 5000 });
+    expect(r.ok && billShares(r.bill)).toEqual({ amount: 52250, split: { you: 41800, p2: 10450 } });
+  });
+  it("always adds up to the total", () => {
+    let seed = 11;
+    const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    for (let round = 0; round < 300; round++) {
+      const items = Array.from({ length: 1 + random(9) }, () => ({ name: "x", amount: 1 + random(1e9), who: ["a", "b", "c", "d"].slice(random(4)) }));
+      const r = billShares({ items, tax: random(1e8), tip: random(1e6), discount: random(items[0]!.amount) });
+      expect(sum(Object.values(r.split))).toBe(r.amount);
+    }
+  });
+  it("says what is missing", () => {
+    const error = (patch: Partial<BillDraft>) => { const r = readBill(draft(patch), g.members); return r.ok ? "" : r.error; };
+    expect(error({})).toBe("Add the first item and its price.");
+    expect(error({ items: [item("Dal", "", ["you"])] })).toBe("Enter the price of Dal.");
+    expect(error({ items: [item("Dal", "90", [])] })).toBe("Choose who had Dal.");
+    expect(error({ items: [item("Dal", "90", ["you"])], discount: { value: "100", percent: true } })).toContain("discount");
+    expect(error({ items: [item("Dal", "90", ["you"])], tax: { value: "150", percent: true } })).toBe("Check the tax.");
+  });
+  it("saves, reopens and backs up unchanged", () => {
+    const r = toExpense(form, g.members);
+    if (!r.ok) throw new Error(r.error);
+    const again = toExpense(draftFrom(r.expense, g.members), g.members);
+    expect(again.ok && again.expense).toEqual(r.expense);
+    const state = { active: g.id, groups: [{ ...g, expenses: [r.expense] }] };
+    const back = readBackup(makeBackup(state));
+    expect(back.ok && back.backup.groups).toEqual(state.groups);
+    expect(JSON.parse(makeBackup(state)).version).toBe(2);
+    expect(parseState(JSON.stringify(state).replace('"tip":5000', '"tip":6000'))).toBeNull();
+  });
+  it("keeps the total when switching to another split", () => {
+    const d = changeMode(changeMode(form, "items", g.members), "equal", g.members);
+    expect(d.amount).toBe("522.50");
+  });
+});
+
+describe("backup", () => {
+  const state = sampleState();
+  const open = (text: string) => { const r = readBackup(text); if (!r.ok) throw new Error(r.error); return r.backup; };
+  it("brings every group back exactly", () => expect(open(makeBackup(state)).groups).toEqual(state.groups));
+  it("names the file by local date", () => expect(backupName(new Date(2027, 0, 5, 0, 30))).toBe("hisaab-backup-2027-01-05.json"));
+  it("refuses files it cannot trust", () => {
+    const change = (f: (x: any) => void) => { const x = JSON.parse(makeBackup(state)); f(x); return JSON.stringify(x); };
+    for (const bad of ["", "null", "[]", "{}", change((x) => { x.version = 3; }), change((x) => { x.groups = []; }),
+      change((x) => { x.groups[0].expenses[0].amount = -5; }), change((x) => { x.groups[0].members.pop(); }), change((x) => { x.groups.push(x.groups[0]); }),
+      change((x) => { Object.assign(x.groups[0].expenses[0], { mode: "exact", split: { you: 1 } }); })]) expect(readBackup(bad).ok).toBe(false);
+  });
+  it("adds without changing what is here", () => {
+    const backup = open(makeBackup(state));
+    expect(mergeBackup(state, backup).added).toBe(0);
+    const mine = structuredClone(state);
+    mine.groups[0]!.name = "Goa 2027";
+    const merged = mergeBackup(mine, backup);
+    expect(merged.state.groups.map((g) => g.name)).toEqual(["Goa 2027", "Flat 302", "Goa weekend (backup)"]);
+    expect(new Set(merged.state.groups.map((g) => g.id)).size).toBe(3);
+    expect(merged.state.groups.slice(0, 2)).toEqual(mine.groups);
+  });
+  it("knows untouched samples and changes", () => {
+    const mine = structuredClone(state);
+    expect(isUntouched(sampleState(new Date(2020, 1, 1)))).toBe(true);
+    mine.groups[0]!.expenses.pop();
+    expect(isUntouched(mine)).toBe(false);
+    expect(fingerprint(mine)).not.toBe(fingerprint(state));
+  });
+});
+
+describe("storage", () => {
+  it("round-trips and rejects damaged data", () => {
+    const state = sampleState();
+    expect(parseState(JSON.stringify(state))).toEqual(state);
+    for (const bad of [null, "", "{}", '{"groups":[{}]}', "[1"]) expect(parseState(bad)).toBeNull();
+  });
+  it("replaces old sample names, but never a name someone typed", () => {
+    const old = sampleState();
+    old.groups[0]!.members = [{ id: "you", name: "You" }, { id: "neha", name: "Neha" }, { id: "kabir", name: "Ravi" }];
+    old.groups.push({ ...old.groups[0]!, id: "mine" });
+    const names = withDefaultNames(old).groups.map((g) => g.members.map((m) => m.name));
+    expect(names[0]).toEqual(["You", "Person 2", "Ravi"]);
+    expect(names[2]).toEqual(["You", "Neha", "Ravi"]);
+  });
+  it("writes a summary", () => expect(summaryText(group())).toContain("Goa weekend: ₹26,040 spent"));
+});

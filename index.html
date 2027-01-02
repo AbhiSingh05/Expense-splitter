@@ -3,6 +3,34 @@
 <head>
 <meta charset="utf-8">
 <title>Hisaab expense splitter</title>
+<script>
+// Just after a deploy, or on a weak connection, one of our own files can be missing for a few seconds.
+// Load the page again, up to three times, then say so instead of waiting for ever.
+(function () {
+  var KEY = "hisaab.reloads", failed = false;
+  addEventListener("error", function (event) {
+    var file = event.target && (event.target.src || event.target.href) || "";
+    if (failed || file.indexOf(location.origin) || file.indexOf("/assets/") < 0) return;
+    failed = true;
+    var tries = 3;
+    try { tries = Number(sessionStorage.getItem(KEY)) || 0; if (tries < 3) sessionStorage.setItem(KEY, tries + 1); } catch (e) { tries = 3; }
+    if (tries < 3) return setTimeout(function () { location.reload(); }, 1000 * Math.pow(2, tries));
+    try { sessionStorage.removeItem(KEY); } catch (e) { /* storage is blocked */ }
+    addEventListener("load", function () {
+      var note = document.getElementById("opening");
+      if (!note) return;
+      note.textContent = "Hisaab could not open. Check your internet and try again. Your saved groups are safe. ";
+      var button = document.createElement("button");
+      button.textContent = "Try again";
+      button.onclick = function () { location.reload(); };
+      note.appendChild(button);
+    });
+  }, true);
+  addEventListener("load", function () {
+    if (!failed) try { sessionStorage.removeItem(KEY); } catch (e) { /* storage is blocked */ }
+  });
+})();
+</script>
 <meta name="description" content="Split group expenses, see who owes whom and settle up.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="author" content="Abhishek Singh">
@@ -29,7 +57,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wdth,wght@75..125,400..800&display=swap">
 </head>
 <body>
-<div id="root"><p style="padding:24px">Opening your account book…</p></div>
+<div id="root"><p id="opening" style="padding:24px;font:18px/1.5 system-ui,sans-serif">Opening your account book…</p></div>
 <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>

@@ -37,8 +37,9 @@ input[type="radio"], input[type="checkbox"] { accent-color: #a8182b; width: 20px
 nav { display: flex; align-items: center; gap: 20px; padding-block: 10px }
 .logo { display: flex; align-items: center; gap: 9px; flex: none; font-size: 29px; line-height: 1; font-weight: 800; font-stretch: 88%; letter-spacing: -.01em }
 .logo svg { width: 46px; height: 46px; stroke: none; flex: none }
-.logo g { animation: bloom .9s var(--spring) backwards; transition: transform .9s var(--spring) }
-.logo .petals-in { animation-delay: .12s }
+.marigold { stroke: none }
+.marigold g { animation: bloom .9s var(--spring) backwards; transition: transform .9s var(--spring) }
+.marigold .petals-in { animation-delay: .12s }
 .logo .rupee { fill: none; stroke: #a8182b; stroke-width: 4.6; stroke-dasharray: 90; animation: write .8s .5s var(--ease) backwards }
 @media (hover: hover) { .logo:hover .petals-out { transform: rotate(60deg) } .logo:hover .petals-in { transform: rotate(-60deg) } }
 .tabs { flex: 1; display: flex; align-items: center; gap: 12px }
@@ -284,6 +285,21 @@ input[readonly] { cursor: default }
 .cards p { display: flex; justify-content: center; gap: 20px }
 .cards a.text { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600 }
 .message { margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--tint); font: inherit; font-size: 16px; white-space: pre-wrap; overflow-wrap: anywhere }
+.by { padding-top: 16px; border-top: 1px solid #ffffff40 }
+.foot .by { margin-top: 26px }
+.by button { padding: 0 2px; color: var(--gold); font-weight: 700; text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 2px }
+.by button:hover { color: #fff }
+.maker { display: flex; align-items: center; gap: 16px }
+.maker svg { width: 104px; flex: none }
+.maker text { font: 800 32px "Anek Latin", sans-serif; fill: #a8182b }
+.maker b { display: block; font-size: 30px; line-height: 1.1; font-weight: 800; font-stretch: 88% }
+.maker span { display: block; margin-top: 4px; color: var(--soft) }
+.facts { margin: 0; display: grid; gap: 2px }
+.facts div { padding: 12px 16px; background: var(--tint) }
+.facts div:first-child { border-radius: 10px 10px 0 0 } .facts div:last-child { border-radius: 0 0 10px 10px }
+.facts dt { font-weight: 700 } .facts dd { margin: 0; color: var(--soft); line-height: 1.35 }
+dialog footer a { display: inline-flex; align-items: center; justify-content: center; min-height: 50px; padding: 6px 18px; border-radius: 8px; font-weight: 700; text-decoration: none }
+dialog footer a.quiet { color: var(--link) }
 .found { padding: 14px 16px; border-radius: 10px; background: var(--tint); overflow-wrap: anywhere }
 .found > b { display: block; font-size: 24px; line-height: 1.2; font-stretch: 85% }
 .found small, .choices small { display: block; font-size: 15px; color: var(--soft); font-weight: 400 }

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { AboutDialog } from "./components/AboutDialog";
 import { Avatar } from "./components/Avatar";
 import { BackupDialog } from "./components/BackupDialog";
 import { BottomNav, type View } from "./components/BottomNav";
@@ -31,7 +32,8 @@ type Open =
   | { kind: "group"; draft: GroupDraft }
   | { kind: "payment"; draft: PaymentDraft }
   | { kind: "upi"; draft: UpiDraft }
-  | { kind: "share" };
+  | { kind: "share" }
+  | { kind: "about" };
 /** Chrome's install prompt, which TypeScript does not know about. */
 type InstallEvent = Event & { prompt: () => Promise<unknown> };
 
@@ -176,7 +178,7 @@ export default function App() {
             onRemovePayment={(id) => edit((g) => ({ ...g, payments: g.payments.filter((p) => p.id !== id) }), "Payment deleted")} />
         </main>
       )}
-      {group && <Footer sample={["goa", "flat"].includes(group.id)} status={backupStatus} onBackup={openBackup}
+      {group && <Footer sample={["goa", "flat"].includes(group.id)} status={backupStatus} onBackup={openBackup} onAbout={() => setOpen({ kind: "about" })}
         onInstall={install && (() => { void install.prompt(); setInstall(null); })} />}
 
       {group && <BottomNav view={view} due={settle(balancesOf(group)).length} onView={setView} onAdd={addExpense} />}
@@ -212,6 +214,7 @@ export default function App() {
           onChange={(draft) => setOpen({ kind: "payment", draft })}
           onSave={recordPayment} />
       )}
+      {open?.kind === "about" && <AboutDialog onClose={() => setOpen(null)} />}
       {open?.kind === "share" && group && <ShareDialog group={group} onUpi={rememberUpi} onClose={() => setOpen(null)} />}
       {open?.kind === "upi" && group && (
         <UpiDialog draft={open.draft} group={group} onRecord={recordUpi} onClose={closeUpi}

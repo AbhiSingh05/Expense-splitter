@@ -46,3 +46,6 @@ links opened from a website to a personal ID; scanning the QR code or copying th
 
 Data lives in one browser and is not shared between people or devices. Clearing browser data deletes it,
 so download a backup now and then.
+
+## Author
+Designed and built by [Abhishek Singh](https://github.com/AbhiSingh05).

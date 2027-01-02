@@ -1,0 +1,8 @@
+/** Shown in the footer and the About card. Leave linkedin or line empty to hide them. */
+export const AUTHOR = {
+  name: "Abhishek Singh",
+  line: "",
+  github: "https://github.com/AbhiSingh05",
+  linkedin: "",
+  source: "https://github.com/AbhiSingh05/Expense-splitter",
+};

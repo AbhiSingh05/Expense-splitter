@@ -1,3 +1,4 @@
+import { AUTHOR } from "../lib/author";
 import { useSeen } from "../lib/motion";
 
 /** Rings of a rangoli, from the outside in: petals, length, width, distance from the centre, colour. */
@@ -26,9 +27,9 @@ const Rangoli = () => (
   </svg>
 );
 
-interface Props { sample: boolean; status: string; onBackup: () => void; onInstall: (() => void) | null }
+interface Props { sample: boolean; status: string; onBackup: () => void; onAbout: () => void; onInstall: (() => void) | null }
 
-export function Footer({ sample, status, onBackup, onInstall }: Props) {
+export function Footer({ sample, status, onBackup, onAbout, onInstall }: Props) {
   const box = useSeen<HTMLElement>(true);
   return (
     <footer className="foot" ref={box}>
@@ -40,6 +41,7 @@ export function Footer({ sample, status, onBackup, onInstall }: Props) {
           <button className="save-copy" onClick={onBackup}>Back up or restore</button>
           {onInstall && <button className="line" onClick={onInstall}>Install as an app</button>}
         </div>
+        <p className="by">Designed and built by <button onClick={onAbout}>{AUTHOR.name}</button></p>
       </div>
       <Rangoli />
     </footer>

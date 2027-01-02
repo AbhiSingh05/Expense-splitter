@@ -20,5 +20,5 @@ export const CONFIG: CloudConfig | null = EMULATOR
  * Site key of a score-based reCAPTCHA Enterprise key, also public by design. Firebase asks for it before
  * it lets a web page use the AI that reads bills. While it is empty, bill scanning stays hidden.
  */
-export const RECAPTCHA_KEY = "";
+export const RECAPTCHA_KEY: string = "6Le5mVYuAAAAANxHh2OdBzjsqd7l0WK9AqpVL2zh";
 export const CAN_SCAN = EMULATOR || (!!CONFIG && !!RECAPTCHA_KEY);

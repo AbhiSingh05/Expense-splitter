@@ -1,3 +1,4 @@
+import { isDemo } from "../lib/backup";
 import { balancesOf } from "../lib/ledger";
 import { formatMoney } from "../lib/money";
 import type { Group } from "../lib/types";
@@ -18,7 +19,7 @@ export function GroupsSheet({ groups, active, onPick, onNew, onBackup, onClose }
           return (
             <li key={g.id}>
               <button type="button" aria-current={g.id === active || undefined} onClick={() => onPick(g.id)}>
-                <span><b>{g.name}</b><small>{net ? `${formatMoney(Math.abs(net))} ${net > 0 ? "to get back" : "to pay"}` : "Settled up"}</small></span>
+                <span><b>{g.name}</b><small>{isDemo(g) && <mark>Sample</mark>}{net ? `${formatMoney(Math.abs(net))} ${net > 0 ? "to get back" : "to pay"}` : "Settled up"}</small></span>
                 <span className="stack" aria-hidden="true">{g.members.slice(0, 4).map((m) => <Avatar key={m.id} members={g.members} id={m.id} />)}</span>
               </button>
             </li>

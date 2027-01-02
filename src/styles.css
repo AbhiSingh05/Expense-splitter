@@ -90,6 +90,12 @@ nav { display: flex; align-items: center; gap: 20px; padding-block: 10px }
 .balances b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .balances em { font-style: normal; font-variant-numeric: tabular-nums }
 
+.demo { background: var(--gold); color: #2b0b11; padding: 10px var(--gutter); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 24px }
+.demo > * { flex: 0 1 auto } .demo div { display: flex; flex-wrap: wrap; gap: 8px }
+.demo button { border: 1.5px solid #2b0b11 } .demo button:hover { background: #ffd568 }
+.demo .own, .demo .own:hover { background: #2b0b11; color: #fff }
+@media (min-width: 1380px) { .demo { padding-inline: calc((100vw - 1240px) / 2) } }
+mark { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 4px; background: var(--gold); color: #2b0b11; font-size: 13px; font-weight: 700; line-height: 1.35 }
 .notice { background: var(--gold); color: #2b0b11; padding: 10px var(--gutter) }
 main { width: min(1240px, 100% - 2 * var(--gutter)); margin: auto; padding: clamp(28px, 4vw, 52px) 0 40px; display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 36px clamp(28px, 5vw, 72px); align-items: start }
 
@@ -413,6 +419,7 @@ dialog.closing::backdrop { opacity: 0; transition: opacity .2s }
   .slip { margin-inline: calc(16px - var(--gutter)); padding-inline: 16px }
 /* One view at a time, chosen in the bar at the bottom. */
   [data-view="expenses"] .hero, [data-view="settle"] .hero, [data-view="expenses"] aside section, [data-view="settle"] aside section + section,
+  [data-view="expenses"] .demo, [data-view="settle"] .demo,
   [data-view="balances"] .records, [data-view="settle"] .records, [data-view="balances"] .slip,
   [data-view="expenses"] .foot, [data-view="settle"] .foot { display: none }
   .app { --bar: calc(68px + env(safe-area-inset-bottom, 0px)) }

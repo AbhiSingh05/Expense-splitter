@@ -57,6 +57,9 @@ export function isSample(group: Group): boolean {
   return sampleState().groups.some((g) => same(shape(g), shape(group)));
 }
 
+/** Shown with a "Sample" label: one of ours, until someone gives it their own name. */
+export const isDemo = (group: Group) => sampleState().groups.some((g) => g.id === group.id && g.name === group.name);
+
 /** True on a new phone, where the only thing to lose is the sample data. */
 export const isUntouched = (state: State) => state.groups.every(isSample);
 

@@ -25,7 +25,7 @@ import { isUpiId } from "./lib/upi";
 import { blankDraft, draftFrom, newId, today, type ExpenseDraft } from "./lib/draft";
 import { balancesOf, settle, sharesOf } from "./lib/ledger";
 import { formatMoney, moneyInput } from "./lib/money";
-import { fingerprint, loadMark, saveMark } from "./lib/backup";
+import { fingerprint, isDemo, loadMark, saveMark } from "./lib/backup";
 import { canMove, useCountUp, useFlip } from "./lib/motion";
 import { KEY, load, parseState, save, summaryText } from "./lib/store";
 import { type Group, type Payment, type State } from "./lib/types";
@@ -232,6 +232,18 @@ export default function App() {
             <button className="line" onClick={openBackup}>Restore a backup</button></div></header>}
       </div>
 
+      {group && isDemo(group) && (
+        <section className="demo" aria-label="About this sample">
+          <p><b>This is a sample group.</b> Try anything here. It is not anyone's real data.</p>
+          <div>
+            <button className="own" onClick={openNewGroup}>Make my own group</button>
+            <button onClick={() => {
+              const groups = state.groups.filter((g) => !isDemo(g));
+              commit({ groups, active: groups[0]?.id ?? "" }, "Sample groups removed");
+            }}>Remove samples</button>
+          </div>
+        </section>
+      )}
       {!stored && <p className="notice" role="status">This browser is blocking storage, so your changes will be lost when you close the page.</p>}
 
       {group && (
@@ -243,7 +255,7 @@ export default function App() {
             onRemovePayment={(id) => edit((g) => ({ ...g, payments: g.payments.filter((p) => p.id !== id) }), "Payment deleted")} />
         </main>
       )}
-      {group && <Footer synced={mode === "cloud"} sample={["goa", "flat"].includes(group.id)} status={backupStatus} onBackup={openBackup} onAbout={() => setOpen({ kind: "about" })}
+      {group && <Footer synced={mode === "cloud"} status={backupStatus} onBackup={openBackup} onAbout={() => setOpen({ kind: "about" })}
         onInstall={install && (() => { void install.prompt(); setInstall(null); })} />}
 
       {group && <BottomNav view={view} due={settle(balancesOf(group)).length} onView={setView} onAdd={addExpense} />}
@@ -345,7 +357,7 @@ function Tabs({ groups, active, onPick, onNew }: TabsProps) {
           <i className="pill" ref={pill} />
           {groups.map((g) => (
             <button key={g.id} aria-current={g.id === active ? "page" : undefined} title={g.name} onClick={() => onPick(g.id)}>
-              <span>{g.name}</span><small>{netLabel(g)}</small></button>
+              <span>{g.name}</span><small>{isDemo(g) && <mark>Sample</mark>}{netLabel(g)}</small></button>
           ))}
         </div>
       )}

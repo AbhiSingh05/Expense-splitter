@@ -20,7 +20,7 @@ import { blankDraft, draftFrom, newId, today, type ExpenseDraft } from "./lib/dr
 import { balancesOf, settle, sharesOf } from "./lib/ledger";
 import { formatMoney, moneyInput } from "./lib/money";
 import { fingerprint, loadMark, saveMark } from "./lib/backup";
-import { useCountUp, useFlip } from "./lib/motion";
+import { canMove, useCountUp, useFlip } from "./lib/motion";
 import { KEY, load, parseState, save, summaryText } from "./lib/store";
 import { type Group, type Payment, type State } from "./lib/types";
 
@@ -230,31 +230,49 @@ const nameIn = (group: Group) => (id: string) => group.members.find((m) => m.id 
 
 interface TabsProps { groups: Group[]; active: string | undefined; onPick: (id: string) => void; onNew: () => void }
 
-/** Group switcher. One white pill slides to the open group. */
+/** "+₹430" to get back, "−₹120" to pay. */
+const netLabel = (group: Group) => {
+  const net = balancesOf(group)[group.me] ?? 0;
+  return net ? `${net > 0 ? "+" : "−"}${formatMoney(Math.abs(net))}` : "Settled";
+};
+
+/** Group switcher. One white pill slides to the open group. The edges fade when more groups are out of sight. */
 function Tabs({ groups, active, onPick, onNew }: TabsProps) {
   const box = useRef<HTMLDivElement>(null);
   const pill = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
-    const tab = box.current!.querySelector<HTMLElement>("[aria-current]");
-    pill.current!.hidden = !tab;
-    if (!tab) return;
+    const track = box.current;
+    const tab = track?.querySelector<HTMLElement>("[aria-current]");
+    if (!track || !tab) return;
+    const fade = () => {
+      track.classList.toggle("before", track.scrollLeft > 4);
+      track.classList.toggle("after", track.scrollLeft + track.clientWidth < track.scrollWidth - 4);
+    };
     const place = () => {
       pill.current!.style.width = `${tab.offsetWidth}px`;
       pill.current!.style.transform = `translateX(${tab.offsetLeft}px)`;
+      fade();
     };
     place();
-    box.current!.scrollTo({ left: tab.offsetLeft - 40 });
-    const resize = new ResizeObserver(place); // the web font can change the width later
+    track.scrollTo({ left: tab.offsetLeft - (track.clientWidth - tab.offsetWidth) / 2, behavior: canMove() ? "smooth" : "auto" });
+    const resize = new ResizeObserver(place); // the web font or the window can change the width later
     resize.observe(tab);
-    return () => resize.disconnect();
+    resize.observe(track);
+    track.addEventListener("scroll", fade, { passive: true });
+    return () => { resize.disconnect(); track.removeEventListener("scroll", fade); };
   }, [active, groups]);
   return (
-    <div className="tabs" ref={box}>
-      <i className="pill" ref={pill} />
-      {groups.map((g) => (
-        <button key={g.id} aria-current={g.id === active ? "page" : undefined} onClick={() => onPick(g.id)}>{g.name}</button>
-      ))}
-      <button className="new" onClick={onNew}>New group</button>
+    <div className="tabs">
+      {groups.length > 0 && (
+        <div className="track" ref={box}>
+          <i className="pill" ref={pill} />
+          {groups.map((g) => (
+            <button key={g.id} aria-current={g.id === active ? "page" : undefined} title={g.name} onClick={() => onPick(g.id)}>
+              <span>{g.name}</span><small>{netLabel(g)}</small></button>
+          ))}
+        </div>
+      )}
+      <button className="new" onClick={onNew}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>New group</button>
     </div>
   );
 }

@@ -10,5 +10,5 @@ const PATHS: Record<Category, string> = {
 };
 
 export const CategoryIcon = ({ name }: { name: Category }) => (
-  <svg className="cat" viewBox="0 0 24 24" aria-hidden="true"><path d={PATHS[name]} /></svg>
+  <svg className={`cat c-${name}`} viewBox="0 0 24 24" aria-hidden="true"><path d={PATHS[name]} /></svg>
 );

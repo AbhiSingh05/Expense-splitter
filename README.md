@@ -14,6 +14,7 @@ Built with React, TypeScript and Vite. No backend: data stays in the browser's l
   then a receipt with the transaction number once you confirm the payment
 - Share the settle-up on WhatsApp as a picture with a UPI QR code, plus the text
 - Backup to a JSON file and restore it, by adding groups or replacing everything
+- Category and day charts that filter the expense list when tapped
 - Search, edit, undo, copy a summary or open it in WhatsApp
 - Motion that explains changes: bars grow from zero, rows slide to their new place, numbers roll.
   All of it is off when the device asks for reduced motion

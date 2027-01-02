@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 export const canMove = () => !matchMedia("(prefers-reduced-motion: reduce)").matches;
 const EASE = "cubic-bezier(.2, .9, .25, 1)";
@@ -55,5 +55,21 @@ export function useCountUp(value: number, format: (n: number) => string) {
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, [value, format]);
+  return ref;
+}
+
+/** Adds the class "seen" once the element is on screen. With live, it comes off again when it leaves. */
+export function useSeen<T extends HTMLElement>(live = false) {
+  const ref = useRef<T>(null);
+  useEffect(() => {
+    const el = ref.current!;
+    const watch = new IntersectionObserver(([entry]) => {
+      if (entry!.isIntersecting) el.classList.add("seen");
+      else if (live) el.classList.remove("seen");
+      if (entry!.isIntersecting && !live) watch.disconnect();
+    }, { threshold: 0.15 });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [live]);
   return ref;
 }

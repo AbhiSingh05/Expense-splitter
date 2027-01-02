@@ -78,7 +78,18 @@ nav strong { font-size: 22px; font-weight: 800; font-stretch: 85%; color: var(--
 main { width: min(1240px, 100% - 2 * var(--gutter)); margin: auto; padding: clamp(28px, 4vw, 52px) 0 40px; display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 36px clamp(28px, 5vw, 72px); align-items: start }
 
 aside { order: 2; display: grid; gap: 40px }
-.foot { order: 3; grid-column: 1 / -1; color: var(--soft); font-size: 15px }
+.foot { background: var(--band); color: #fff; padding: clamp(32px, 5vw, 60px) var(--gutter) 0; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px 48px; align-items: end }
+.foot > div { padding-bottom: clamp(32px, 5vw, 60px) }
+.foot h2 { font-size: clamp(26px, 3.4vw, 38px); line-height: 1.05 }
+.foot p { margin-top: 10px; max-width: 60ch }
+.save-copy { background: var(--gold); color: #2b0b11; font-weight: 700 }
+.save-copy:hover { background: #ffc94f }
+.rangoli { display: block; width: min(100%, 520px); justify-self: end; stroke: none; overflow: hidden }
+.rangoli > g { transform: scale(.15) rotate(-60deg); opacity: 0; transition: transform 1s var(--spring), opacity .4s }
+.seen .rangoli > g { transform: none; opacity: 1 }
+.turn { animation: spin 90s linear infinite paused }
+.turn.back { animation-direction: reverse }
+.seen .turn { animation-play-state: running }
 aside section:first-child h2 { min-height: 46px; display: flex; align-items: center }
 .slip { background: var(--tint); border-radius: 14px; padding: 12px 22px 14px }
 .transfers .mark { padding-inline: 8px; color: var(--link); text-decoration: underline; text-underline-offset: 4px }
@@ -94,16 +105,51 @@ aside section:first-child h2 { min-height: 46px; display: flex; align-items: cen
 .transfers p span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .transfers svg { width: 34px; flex: none; color: var(--link) }
 .transfers b { font-size: 26px; line-height: 1.1; font-stretch: 85%; flex: 1 0 auto; font-variant-numeric: tabular-nums }
-.share { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 10px }
-.share > * { padding-inline: 0; display: inline-flex; align-items: center; color: var(--link); text-decoration: underline; text-underline-offset: 4px }
-.spent { margin-top: 14px; display: grid; gap: 14px }
-.spent li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 4px 10px; align-items: center }
-.spent i { grid-column: 1 / -1; height: 12px; border-radius: 0 6px 6px 0; background: var(--band); transform-origin: left; transition: width .6s var(--ease); animation: grow .8s var(--ease) backwards }
-.spent .cat { width: 24px }
+.share { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 14px }
+.share > * { display: inline-flex; align-items: center; justify-content: center; text-align: center; line-height: 1.15; background: var(--bg); color: var(--link); text-decoration: none }
+.share > :first-child { grid-column: 1 / -1; min-height: 50px; background: var(--ink); color: var(--bg) }
+.coin { fill: var(--gold); stroke: none; opacity: 0; animation: coin 1.1s .5s var(--ease) 2 }
+.transfers li:nth-child(2) .coin { animation-delay: .7s } .transfers li:nth-child(n + 3) .coin { animation-delay: .9s }
+.transfers li:hover .coin { animation: coin 1.1s var(--ease) infinite }
+/* Category colours, checked for colour-blind readers on both grounds. They belong to the category, never to its rank. */
+.c-Food { --c: light-dark(#eb6834, #e7702f) } .c-Travel { --c: light-dark(#2a78d6, #4a8fe0) } .c-Stay { --c: light-dark(#a8182b, #d03a56) }
+.c-Shopping { --c: light-dark(#1baf7a, #2fb586) } .c-Fun { --c: light-dark(#4a3aa7, #8a68e6) } .c-Other { --c: light-dark(#eda100, #bd8c14) }
+.donut { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 20px; align-items: center; margin-top: 14px }
+.ring-box { position: relative }
+.ring-box svg { display: block; width: 100%; max-width: 230px; margin-inline: auto }
+.arc { stroke: var(--c); stroke-width: 26; stroke-linecap: butt; cursor: pointer; stroke-dashoffset: var(--len); transition: stroke-dashoffset .8s var(--ease), stroke-width .25s var(--ease), opacity .2s }
+.seen .arc { stroke-dashoffset: 0 }
+.arc:hover { stroke-width: 32 } .arc.dim { opacity: .3 }
+.ring-box p { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; pointer-events: none }
+.ring-box b { font-size: 26px; line-height: 1.05; font-weight: 800; font-stretch: 80%; font-variant-numeric: tabular-nums }
+.ring-box span { font-size: 15px; color: var(--soft) }
+.donut ul { display: grid; gap: 4px }
+.donut button { width: 100%; display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 5px 10px 5px 6px; text-align: left; font-weight: 500 }
+.donut button b { font-variant-numeric: tabular-nums }
+.donut [aria-pressed="true"] { background: color-mix(in srgb, var(--ink) 8%, var(--bg)); box-shadow: inset 0 0 0 2px var(--link) }
+.donut .cat { width: 32px; height: 32px; padding: 6px; border-radius: 8px; background: color-mix(in srgb, var(--c) 18%, var(--bg)); color: color-mix(in srgb, var(--c) 72%, var(--ink)) }
+.days { margin-top: 28px }
+.days h3 { font-size: 17px; font-weight: 700 }
+.days ul { display: flex; gap: 2px; height: 168px; margin-top: 8px; border-bottom: 2px solid var(--line); margin-bottom: 26px }
+.days li { flex: 1 1 0 }
+.days button { position: relative; width: 100%; height: 100%; padding: 26px 3px 0; display: flex; align-items: flex-end; justify-content: center; border-radius: 6px 6px 0 0 }
+.days button:disabled { opacity: 1; cursor: default }
+.days i { width: min(100%, 24px); border-radius: 4px 4px 0 0; background: light-dark(#d98791, #8f3a48); transform: scaleY(0); transform-origin: bottom; transition: transform .7s var(--ease), height .5s var(--ease), background-color .2s }
+.seen .days i { transform: none }
+.days i.top, .days button:hover i, .days [aria-pressed="true"] i { background: light-dark(#a8182b, #e0526a) }
+.days output { position: absolute; z-index: 1; bottom: calc(100% - 24px); left: 50%; translate: -50%; padding: 1px 7px; border-radius: 6px; background: var(--ink); color: var(--bg); font-size: 14px; line-height: 1.4; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .15s }
+.days li:first-child output { left: 0; translate: none } .days li:last-child:not(:first-child) output { left: auto; right: 0; translate: none }
+.days button:hover:not(:disabled) output, .days button:focus-visible output, .days [aria-pressed="true"] output { opacity: 1 }
+.days small { position: absolute; top: calc(100% + 4px); font-size: 14px; font-weight: 500; color: var(--soft) }
 
 .records-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px }
 .records-head input { flex: 0 1 320px }
-.records h3 { font-size: 15px; font-weight: 600; color: var(--soft); padding-top: 22px }
+/* Day number in the margin, with the stitched thread of the account book running down from it. */
+.day { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 0 14px; margin-top: 20px; animation: settle-in .55s var(--ease) backwards }
+.day h3 { display: flex; flex-direction: column; font-size: 15px; font-weight: 600; color: var(--soft); line-height: 1.2 }
+.day h3 b { font-size: 42px; line-height: .95; font-weight: 800; font-stretch: 80%; color: var(--link) }
+.day h3::after { content: ""; flex: 1; min-height: 8px; width: 3px; margin: 8px 0 0 10px; background: repeating-linear-gradient(light-dark(#e3a9b0, #6b2c38) 0 9px, transparent 9px 16px) }
+.day li:last-child .row { border-bottom-color: transparent }
 .row { width: 100%; min-height: 68px; display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 14px; align-items: center; text-align: left; padding: 10px 0; border-radius: 0; border-bottom: 1px solid var(--line); font-weight: 400 }
 @media (hover: hover) { button.row:hover { background: var(--tint) } }
 .row > span:nth-of-type(2) { text-align: right; font-variant-numeric: tabular-nums }
@@ -112,7 +158,7 @@ aside section:first-child h2 { min-height: 46px; display: flex; align-items: cen
 .row small { font-size: 15px; color: var(--soft) }
 .records { position: relative }
 .transfers { position: relative }
-.row .cat { transition: transform .3s var(--spring); width: 40px; height: 40px; padding: 8px; border-radius: 8px; background: var(--tint); color: var(--link) }
+.row .cat { transition: transform .3s var(--spring); width: 40px; height: 40px; padding: 8px; border-radius: 10px; background: color-mix(in srgb, var(--c, #a8182b) 16%, var(--bg)); color: color-mix(in srgb, var(--c, #a8182b) 72%, var(--ink)) }
 .row.paid { grid-template-columns: 40px minmax(0, 1fr) auto 44px; column-gap: 14px }
 .row.paid .icon { margin-right: -12px }
 @media (hover: hover) { button.row:hover .cat { transform: scale(1.12) rotate(-6deg) } }
@@ -286,6 +332,8 @@ dialog.closing::backdrop { opacity: 0; transition: opacity .2s }
 @keyframes spin { to { transform: rotate(360deg) } }
 @keyframes pop { from { transform: scale(.6); opacity: 0 } }
 @keyframes tick { from { stroke-dashoffset: 60 } }
+@keyframes coin { 0% { transform: none; opacity: 0 } 15%, 80% { opacity: 1 } 100% { transform: translateX(33px); opacity: 0 } }
+@keyframes settle-in { from { opacity: .25; transform: translateY(18px) } }
 @keyframes fade { from { opacity: 0 } }
 @keyframes rise { from { opacity: 0; transform: translateY(40px) } }
 @keyframes sink { to { opacity: 0; transform: translateY(40px) } }
@@ -341,6 +389,14 @@ dialog.closing::backdrop { opacity: 0; transition: opacity .2s }
   .summary b, .summary small { display: block }
   .summary small { font-size: 15px; font-weight: 400; color: var(--soft) }
   .summary > span:last-child { color: var(--link); text-decoration: underline; text-underline-offset: 4px }
+  .day { grid-template-columns: minmax(0, 1fr); margin-top: 24px }
+  .day h3 { flex-direction: row; align-items: center; gap: 10px }
+  .day h3 b { font-size: 32px }
+  .day h3::after { min-height: 0; height: 3px; flex: 1; width: auto; margin: 0; background: repeating-linear-gradient(90deg, light-dark(#e3a9b0, #6b2c38) 0 9px, transparent 9px 16px) }
+  .foot { grid-template-columns: minmax(0, 1fr); margin-bottom: var(--bar) }
+  .foot > div { padding-bottom: 0 } .foot .actions { position: static; margin-top: 18px }
+  .rangoli { justify-self: center; width: min(100%, 380px) }
+  .app[data-view="balances"] main { padding-bottom: 36px }
   main { padding-top: 22px; padding-bottom: calc(var(--bar) + 24px) }
   .toast { bottom: calc(var(--bar) + 12px) }
   .records-head input { flex-basis: 100% }
@@ -350,5 +406,6 @@ dialog.closing::backdrop { opacity: 0; transition: opacity .2s }
   .body { padding-inline: 16px }
   dialog footer { padding-inline: 16px }
 }
+@media print { .arc { stroke-dashoffset: 0 } .days i, .rangoli > g { transform: none; opacity: 1 } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::backdrop { transition: none !important; animation: none !important } }
-@media (max-width: 379px) { .segments span { font-size: 14px; font-stretch: 75% } .balances .avatar { display: none } .transfers .avatar { display: none } }
+@media (max-width: 379px) { .segments span { font-size: 14px; font-stretch: 75% } .balances .avatar { display: none } .transfers .avatar { display: none } .donut { grid-template-columns: minmax(0, 1fr) } }

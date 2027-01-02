@@ -6,9 +6,11 @@ import { CategoryIcon } from "./components/CategoryIcon";
 import { Cross } from "./components/Dialog";
 import { ExpenseDialog } from "./components/ExpenseDialog";
 import { blankGroup, GroupDialog, type GroupDraft } from "./components/GroupDialog";
+import { Footer } from "./components/Footer";
 import { GroupsSheet } from "./components/GroupsSheet";
 import { PaymentDialog, type PaymentDraft } from "./components/PaymentDialog";
 import { ShareDialog } from "./components/ShareDialog";
+import { Spending } from "./components/Spending";
 import { SwipeRow } from "./components/SwipeRow";
 import { Petals, Toran } from "./components/Toran";
 import { UpiDialog, type UpiDraft } from "./components/UpiDialog";
@@ -19,7 +21,7 @@ import { formatMoney, moneyInput } from "./lib/money";
 import { fingerprint, loadMark, saveMark } from "./lib/backup";
 import { useCountUp, useFlip } from "./lib/motion";
 import { KEY, load, parseState, save, summaryText } from "./lib/store";
-import { CATEGORIES, type Group, type Payment, type State } from "./lib/types";
+import { type Group, type Payment, type State } from "./lib/types";
 
 type Open =
   | { kind: "expense"; draft: ExpenseDraft }
@@ -35,6 +37,13 @@ type InstallEvent = Event & { prompt: () => Promise<unknown> };
 const dateLabel = (iso: string) => {
   const [y, m, d] = iso.split("-").map(Number);
   return new Date(y!, m! - 1, d).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
+};
+
+/** "Thu, Dec" beside the big day number. */
+const dayParts = (iso: string) => {
+  const [y, m, d] = iso.split("-").map(Number);
+  const date = new Date(y!, m! - 1, d);
+  return `${date.toLocaleDateString("en-IN", { weekday: "short" })}, ${date.toLocaleDateString("en-IN", { month: "short" })}`;
 };
 
 export default function App() {
@@ -159,17 +168,15 @@ export default function App() {
 
       {group && (
         <main>
-          <Settle group={group} onShare={() => setOpen({ kind: "share" })} onUpi={(draft) => setOpen({ kind: "upi", draft })} onPay={(draft) => setOpen({ kind: "payment", draft })} onMessage={(text) => setToast({ text })} />
+          <Settle group={group} query={query} onPick={(q) => { setQuery(q); if (q) setView("expenses"); }} onShare={() => setOpen({ kind: "share" })} onUpi={(draft) => setOpen({ kind: "upi", draft })} onPay={(draft) => setOpen({ kind: "payment", draft })} onMessage={(text) => setToast({ text })} />
           <Records group={group} query={query} onQuery={setQuery}
             onOpen={(draft) => setOpen({ kind: "expense", draft })}
             onRemove={(id) => edit((g) => ({ ...g, expenses: g.expenses.filter((e) => e.id !== id) }), "Expense deleted")}
             onRemovePayment={(id) => edit((g) => ({ ...g, payments: g.payments.filter((p) => p.id !== id) }), "Payment deleted")} />
-          <p className="foot">{["goa", "flat"].includes(group.id) && "This group is sample data: edit it or delete it. "}
-            Everything is saved in this browser only, and nothing is sent to a server. {backupStatus}{" "}
-            <button className="text" onClick={openBackup}>Back up or restore</button>{" "}
-            {install && <button className="text" onClick={() => { void install.prompt(); setInstall(null); }}>Install as an app</button>}</p>
         </main>
       )}
+      {group && <Footer sample={["goa", "flat"].includes(group.id)} status={backupStatus} onBackup={openBackup}
+        onInstall={install && (() => { void install.prompt(); setInstall(null); })} />}
 
       {group && <BottomNav view={view} due={settle(balancesOf(group)).length} onView={setView} onAdd={addExpense} />}
 
@@ -293,14 +300,11 @@ function Hero({ group, onEdit, onAdd }: { group: Group; onEdit: () => void; onAd
   );
 }
 
-function Settle({ group, onShare, onUpi, onPay, onMessage }: { group: Group; onShare: () => void; onUpi: (d: UpiDraft) => void; onPay: (d: PaymentDraft) => void; onMessage: (text: string) => void }) {
+function Settle({ group, query, onPick, onShare, onUpi, onPay, onMessage }: { group: Group; query: string; onPick: (q: string) => void; onShare: () => void; onUpi: (d: UpiDraft) => void; onPay: (d: PaymentDraft) => void; onMessage: (text: string) => void }) {
   const transfers = settle(balancesOf(group));
   const name = nameIn(group);
   const text = summaryText(group);
   const list = useFlip<HTMLUListElement>(group.id);
-  const spent = CATEGORIES
-    .map((c) => ({ c, sum: group.expenses.reduce((s, e) => s + (e.category === c ? e.amount : 0), 0) }))
-    .filter((x) => x.sum).sort((a, b) => b.sum - a.sum);
   const copy = async () => {
     try { await navigator.clipboard.writeText(text); onMessage("Summary copied"); }
     catch { onMessage("Copying is blocked here. Use WhatsApp instead."); }
@@ -313,7 +317,7 @@ function Settle({ group, onShare, onUpi, onPay, onMessage }: { group: Group; onS
           <ul className="transfers" ref={list}>
             {transfers.map((t) => (
               <li key={t.from + t.to} data-flip={t.from + t.to}>
-                <p><Avatar members={group.members} id={t.from} /><span>{name(t.from)}</span><svg viewBox="0 0 40 12" role="img" aria-label="pays"><path d="M1 6h37M33 1l5 5-5 5" /></svg><Avatar members={group.members} id={t.to} /><span>{name(t.to)}</span></p>
+                <p><Avatar members={group.members} id={t.from} /><span>{name(t.from)}</span><svg viewBox="0 0 40 12" role="img" aria-label="pays"><path d="M1 6h37M33 1l5 5-5 5" /><circle className="coin" cx="3" cy="6" r="3.5" /></svg><Avatar members={group.members} id={t.to} /><span>{name(t.to)}</span></p>
                 <b>{formatMoney(t.amount)}</b>
                 <button className="upi-pay" aria-label={`UPI payment from ${name(t.from)} to ${name(t.to)}`}
                   onClick={() => onUpi({ from: t.from, to: t.to, amount: moneyInput(t.amount), upi: group.members.find((m) => m.id === t.to)?.upi ?? "" })}>
@@ -327,22 +331,13 @@ function Settle({ group, onShare, onUpi, onPay, onMessage }: { group: Group; onS
           <div className="settled"><strong aria-hidden="true">Paid in full</strong><p>All settled. Nobody owes anything.</p></div>
         ) : <p className="calm">Add an expense and the payments will show up here.</p>}
         <div className="share">
-          <button onClick={copy}>Copy summary</button>
           {transfers.length ? <button onClick={onShare}>Send on WhatsApp</button>
             : <a href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer">Send on WhatsApp</a>}
+          <button onClick={copy}>Copy summary</button>
           <button onClick={() => onPay({ from: group.me, to: group.members.find((m) => m.id !== group.me)!.id, amount: "", date: today() })}>Other payment</button>
         </div>
       </section>
-      {spent.length > 0 && (
-        <section>
-          <h2>Where it went</h2>
-          <ul className="spent" key={group.id}>
-            {spent.map(({ c, sum }) => (
-              <li key={c}><CategoryIcon name={c} /><span>{c}</span><b>{formatMoney(sum)}</b><i style={{ width: `${(sum / spent[0]!.sum) * 100}%` }} /></li>
-            ))}
-          </ul>
-        </section>
-      )}
+      {group.expenses.length > 0 && <Spending group={group} query={query} dayLabel={dateLabel} onPick={onPick} />}
     </aside>
   );
 }
@@ -362,8 +357,8 @@ function Records({ group, query, onQuery, onOpen, onRemove, onRemovePayment }: R
     const find = nameIn(group);
     const q = query.trim().toLowerCase();
     const rows = [
-      ...group.expenses.map((e) => ({ date: e.date, text: `${e.title} ${e.category} ${find(e.paidBy)}`, expense: e, payment: null })),
-      ...group.payments.map((p) => ({ date: p.date, text: `payment ${find(p.from)} ${find(p.to)} ${p.ref ?? ""}`, expense: null, payment: p })),
+      ...group.expenses.map((e) => ({ date: e.date, text: `${e.title} ${e.category} ${find(e.paidBy)} ${dateLabel(e.date)}`, expense: e, payment: null })),
+      ...group.payments.map((p) => ({ date: p.date, text: `payment ${find(p.from)} ${find(p.to)} ${p.ref ?? ""} ${dateLabel(p.date)}`, expense: null, payment: p })),
     ].filter((r) => r.text.toLowerCase().includes(q)).reverse().sort((a, b) => b.date.localeCompare(a.date));
     const byDate = new Map<string, typeof rows>();
     for (const r of rows) byDate.set(r.date, [...(byDate.get(r.date) ?? []), r]);
@@ -380,9 +375,11 @@ function Records({ group, query, onQuery, onOpen, onRemove, onRemovePayment }: R
       {any && <p className="swipe-hint">Swipe a row left to delete it, or tap an expense to edit it.</p>}
       {!any && <p className="calm">No expenses yet. Add the first one and choose who shares it.</p>}
       {any && !days.length && <p className="calm">Nothing matches “{query}”.</p>}
-      {days.map(([date, rows]) => (
-        <div key={date}>
-          <h3 data-flip={date}>{dateLabel(date)}</h3>
+      {days.map(([date, rows], i) => (
+        <div key={`${group.id}-${date}`} className="day" style={{ animationDelay: `${Math.min(i, 8) * 70}ms` }}>
+          <h3 data-flip={date} aria-label={dateLabel(date)}>
+            <b aria-hidden="true">{Number(date.slice(8))}</b><span aria-hidden="true">{dayParts(date)}</span>
+          </h3>
           <ul>
             {rows.map(({ expense: e, payment: p }) => e ? (
               <SwipeRow key={e.id} id={e.id} onDelete={() => onRemove(e.id)}>

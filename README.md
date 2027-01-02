@@ -51,7 +51,7 @@ npm run dev
 - **Firebase loads only for people who sign in**, so everyone else downloads about a third of the code.
 
 To try it locally, run `npm run emulators` (needs Java) and `npm run dev:cloud`. To use a real project, put its web config in
-`src/lib/cloudConfig.ts` and publish `firestore.rules`. Until then, sign-in stays hidden.
+`src/lib/cloudConfig.ts` and publish `firestore.rules`.
 
 ## Limits
 UPI links only start a payment. The app cannot confirm it, so payments are marked as paid by hand. Some UPI apps refuse

@@ -2,9 +2,14 @@ export interface CloudConfig { apiKey: string; authDomain: string; projectId: st
 
 /**
  * Web app settings from the Firebase console. They only name the project and are public by design:
- * access is controlled by firestore.rules. While this is null, sign-in stays hidden.
+ * access is controlled by firestore.rules. Set it to null to hide sign-in.
  */
-const PROJECT: CloudConfig | null = null;
+const PROJECT: CloudConfig | null = {
+  apiKey: "AIzaSyAMuFJGPh5ayU3WwZ7EMC6Im-ch67V6eDo",
+  authDomain: "hisaab-59b93.firebaseapp.com",
+  projectId: "hisaab-59b93",
+  appId: "1:1053787586828:web:d0d9a705960a82e8c5c929",
+};
 
 /** "npm run dev:cloud" talks to the local Firebase emulators instead of a real project. */
 export const EMULATOR = import.meta.env.VITE_EMULATOR === "1";

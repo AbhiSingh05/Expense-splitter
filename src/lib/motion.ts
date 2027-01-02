@@ -4,6 +4,17 @@ export const canMove = () => !matchMedia("(prefers-reduced-motion: reduce)").mat
 const EASE = "cubic-bezier(.2, .9, .25, 1)";
 
 /**
+ * Chrome sometimes stops sending taps to an element once a transform animation on it ends, until it is
+ * painted again. A change of opacity too small to see makes sure that happens.
+ */
+function slide(el: HTMLElement, frames: Keyframe[], duration: number) {
+  el.animate(frames, { duration, easing: EASE }).onfinish = () => {
+    el.style.opacity = "0.999";
+    requestAnimationFrame(() => requestAnimationFrame(() => { el.style.opacity = ""; }));
+  };
+}
+
+/**
  * Animates list items marked data-flip="id" from their old place to the new one, and
  * brings new ones in. A change of resetKey (another group, a search) redraws without motion.
  */
@@ -23,10 +34,10 @@ export function useFlip<T extends HTMLElement>(resetKey: string, flash = false) 
     for (const el of items) {
       const from = before.tops.get(el.dataset.flip!), to = el.offsetTop;
       if (from === undefined) {
-        el.animate([{ opacity: 0, transform: "translateY(-14px)" }, { opacity: 1, transform: "none" }], { duration: 420, easing: EASE });
+        slide(el, [{ opacity: 0, transform: "translateY(-14px)" }, { opacity: 1, transform: "none" }], 420);
         if (flash) el.animate([{ backgroundColor: "#ffb71b99" }, { backgroundColor: "#ffb71b00" }], { duration: 1600, easing: "ease-in" });
       } else if (from !== to && before.width === width) {
-        el.animate([{ transform: `translateY(${from - to}px)` }, { transform: "none" }], { duration: 480, easing: EASE });
+        slide(el, [{ transform: `translateY(${from - to}px)` }, { transform: "none" }], 480);
       }
     }
   });

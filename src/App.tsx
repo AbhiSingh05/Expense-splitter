@@ -22,6 +22,7 @@ import { SwipeRow } from "./components/SwipeRow";
 import { ObjectionTag } from "./components/Objections";
 import { Petals, Toran } from "./components/Toran";
 import { UpiDialog, type UpiDraft } from "./components/UpiDialog";
+import { SplitScene, Welcome } from "./components/Welcome";
 import { WhoDialog } from "./components/WhoDialog";
 import { apply, diff, invert, type Change } from "./lib/changes";
 import { firstName, useCloud, wasSignedIn } from "./lib/useCloud";
@@ -35,7 +36,7 @@ import { balancesOf, settle, sharesOf } from "./lib/ledger";
 import { formatMoney, moneyInput } from "./lib/money";
 import { fingerprint, isDemo, loadMark, saveMark } from "./lib/backup";
 import { canMove, useCountUp, useFlip } from "./lib/motion";
-import { KEY, load, parseState, save, summaryText } from "./lib/store";
+import { KEY, load, parseState, sampleState, save, summaryText } from "./lib/store";
 import { type Expense, type Group, type Payment, type State } from "./lib/types";
 
 type Open =
@@ -247,8 +248,8 @@ export default function App() {
   const print = useMemo(() => fingerprint(state), [state]);
   const backupDay = mark && dateLabel(today(new Date(mark.at)));
   const backupStatus = !mark ? "Not backed up yet." : mark.print === print ? `Backed up on ${backupDay}.` : `Changed since the backup on ${backupDay}.`;
-  const openNewGroup = () => {
-    const draft = blankGroup();
+  const openNewGroup = (name = "") => {
+    const draft = { ...blankGroup(), name };
     if (cloud.person) draft.members[0]!.name = firstName(cloud.person);
     setOpen({ kind: "group", draft });
   };
@@ -258,12 +259,12 @@ export default function App() {
   const addExpense = () => setOpen({ kind: "expense", draft: blankDraft(group!) });
 
   return (
-    <div className="app" data-view={group ? view : "balances"}>
+    <div className="app" data-view={group ? view : "balances"} data-empty={group ? undefined : ""}>
       <div className="band">
         <nav aria-label="Groups">
           <Logo />
           <Tabs groups={state.groups} active={group?.id}
-            onPick={pick} onNew={openNewGroup} />
+            onPick={pick} onNew={() => openNewGroup()} />
           {group && <button className="switch" aria-haspopup="dialog" onClick={() => setOpen({ kind: "groups" })}>
             <span>{group.name}</span><svg viewBox="0 0 24 24" role="img" aria-label="Change group"><path d="M6 9l6 6 6-6" /></svg></button>}
           {cloud.available && <button className="me" aria-label={cloud.person ? `Your account. ${SYNC[cloud.sync]}` : undefined} onClick={() => setOpen({ kind: "account" })}>
@@ -277,15 +278,15 @@ export default function App() {
           onAdd={addExpense} onInvite={cloud.available ? () => setOpen({ kind: mode === "cloud" ? "invite" : "account" }) : null} />
           : mode === "opening" ? <header className="hero empty"><div role="status"><h1>Opening your groups…</h1><p>Getting the latest from your account.</p></div></header>
           : <header className="hero empty"><div><h1>Start a shared account</h1><p>Make a group for a trip, a flat or a dinner.</p>
-            <button className="add" onClick={openNewGroup}>New group</button>
-            <button className="line" onClick={openBackup}>Restore a backup</button></div></header>}
+            <button className="add" onClick={() => openNewGroup()}>New group</button>
+            <button className="line" onClick={openBackup}>Restore a backup</button></div><SplitScene /></header>}
       </div>
 
       {group && isDemo(group) && (
         <section className="demo" aria-label="About this sample">
           <p><b>This is a sample group.</b> Try anything here. It is not anyone's real data.</p>
           <div>
-            <button className="own" onClick={openNewGroup}>Make my own group</button>
+            <button className="own" onClick={() => openNewGroup()}>Make my own group</button>
             <button onClick={() => {
               const groups = state.groups.filter((g) => !isDemo(g));
               commit({ groups, active: groups[0]?.id ?? "" }, "Sample groups removed");
@@ -306,14 +307,18 @@ export default function App() {
             onRemovePayment={(id) => edit((g) => ({ ...g, payments: g.payments.filter((p) => p.id !== id) }), "Payment deleted")} />
         </main>
       )}
-      {group && <Footer synced={mode === "cloud"} status={backupStatus} onBackup={openBackup} onAbout={() => setOpen({ kind: "about" })}
+      {!group && mode !== "opening" && (
+        <Welcome onStart={openNewGroup} onSignIn={cloud.available && mode === "local" ? () => setOpen({ kind: "account" }) : null}
+          onSample={mode === "local" ? () => commit(sampleState(), "Sample groups added") : null} />
+      )}
+      {mode !== "opening" && <Footer synced={mode === "cloud"} status={backupStatus} onBackup={openBackup} onAbout={() => setOpen({ kind: "about" })}
         onInstall={install && (() => { void install.prompt(); setInstall(null); })} />}
 
       {group && <BottomNav view={view} due={settle(balancesOf(group)).length} flagged={disputed.filter((e) => about?.authors[e.id]?.can).length} onView={setView} onAdd={addExpense} />}
 
       {open?.kind === "groups" && (
         <GroupsSheet groups={state.groups} active={group?.id} onClose={() => setOpen(null)} onPick={pick}
-          onBackup={openBackup} onNew={openNewGroup} />
+          onBackup={openBackup} onNew={() => openNewGroup()} />
       )}
       {open?.kind === "backup" && (
         <BackupDialog state={state} synced={mode === "cloud"} status={backupStatus} upToDate={mark?.print === print} onClose={() => setOpen(null)}

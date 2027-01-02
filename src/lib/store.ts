@@ -6,6 +6,10 @@ import { CATEGORIES, SPLIT_MODES, type Category, type Expense, type Group, type 
 
 export const KEY = "hisaab.v1";
 
+/**
+ * The sample groups that every new browser used to start with. People may still have them, so the app goes on
+ * labelling them, and leaves them behind when someone signs in. The tests use them too.
+ */
 export function sampleState(now = new Date()): State {
   const day = (back: number) => today(new Date(now.getFullYear(), now.getMonth(), now.getDate() - back));
   const all = { you: 1, p2: 1, p3: 1, p4: 1 };
@@ -113,7 +117,7 @@ export function load(): State {
     if (state) return withDefaultNames(state);
     if (text) localStorage.setItem(`${KEY}.damaged`, text); // keep it, so nothing is lost for good
   } catch { /* storage is blocked */ }
-  return sampleState();
+  return { groups: [], active: "" };
 }
 
 export function save(state: State): boolean {

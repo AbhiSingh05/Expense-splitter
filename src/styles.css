@@ -35,7 +35,12 @@ input[type="radio"], input[type="checkbox"] { accent-color: #a8182b; width: 20px
 .band { background: var(--band); color: #fff; padding: 0 var(--gutter) }
 .band > * { max-width: 1240px; margin-inline: auto }
 nav { display: flex; align-items: center; gap: 20px; padding-block: 10px }
-nav strong { font-size: 22px; font-weight: 800; font-stretch: 85%; color: var(--gold) }
+.logo { display: flex; align-items: center; gap: 9px; flex: none; font-size: 29px; line-height: 1; font-weight: 800; font-stretch: 88%; letter-spacing: -.01em }
+.logo svg { width: 46px; height: 46px; stroke: none; flex: none }
+.logo g { animation: bloom .9s var(--spring) backwards; transition: transform .9s var(--spring) }
+.logo .petals-in { animation-delay: .12s }
+.logo .rupee { fill: none; stroke: #a8182b; stroke-width: 4.6; stroke-dasharray: 90; animation: write .8s .5s var(--ease) backwards }
+@media (hover: hover) { .logo:hover .petals-out { transform: rotate(60deg) } .logo:hover .petals-in { transform: rotate(-60deg) } }
 .tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding: 4px }
 .tabs button { flex: none; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .tabs button:hover { background: var(--band-deep) }
@@ -334,6 +339,8 @@ dialog.closing::backdrop { opacity: 0; transition: opacity .2s }
 @keyframes tick { from { stroke-dashoffset: 60 } }
 @keyframes coin { 0% { transform: none; opacity: 0 } 15%, 80% { opacity: 1 } 100% { transform: translateX(33px); opacity: 0 } }
 @keyframes settle-in { from { opacity: .25; transform: translateY(18px) } }
+@keyframes bloom { from { transform: scale(.3) rotate(-120deg) } }
+@keyframes write { from { stroke-dashoffset: 90 } }
 @keyframes fade { from { opacity: 0 } }
 @keyframes rise { from { opacity: 0; transform: translateY(40px) } }
 @keyframes sink { to { opacity: 0; transform: translateY(40px) } }
@@ -368,7 +375,9 @@ dialog.closing::backdrop { opacity: 0; transition: opacity .2s }
   .app { --bar: calc(68px + env(safe-area-inset-bottom, 0px)) }
   .tabs { display: none }
   .band nav { justify-content: space-between }
-  .switch { display: flex; align-items: center; gap: 6px; max-width: 72%; background: #fff; color: #8a1022 }
+  .logo { font-size: 25px; gap: 7px } .logo svg { width: 40px; height: 40px }
+  .band nav { gap: 12px }
+  .switch { display: flex; align-items: center; gap: 6px; background: #fff; color: #8a1022 }
   .switch span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
   .switch svg { width: 20px; flex: none }
   .bottom { position: fixed; z-index: 4; inset: auto 0 0; height: var(--bar); padding: 0 6px env(safe-area-inset-bottom, 0px); gap: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--bg); border-top: 1px solid var(--line) }

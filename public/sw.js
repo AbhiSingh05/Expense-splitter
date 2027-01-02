@@ -1,11 +1,11 @@
 // Opens the app without internet. Pages: network first. Built files and fonts: cache first.
-const CACHE = "hisaab-1";
+const CACHE = "hisaab-2";
 
 self.addEventListener("install", (event) => event.waitUntil((async () => {
   const cache = await caches.open(CACHE);
   const html = await (await fetch("./", { cache: "no-store" })).text();
   const files = [...html.matchAll(/(?:src|href)="((?:\.?\/)?assets\/[^"]+)"/g)].map((m) => m[1]);
-  await cache.addAll(["./", "manifest.webmanifest", "icon-192.png", ...files]);
+  await cache.addAll(["./", "manifest.webmanifest", "favicon.svg", "icon-192.png", ...files]);
   await self.skipWaiting();
 })()));
 

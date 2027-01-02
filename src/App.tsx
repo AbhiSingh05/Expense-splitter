@@ -8,6 +8,7 @@ import { ExpenseDialog } from "./components/ExpenseDialog";
 import { blankGroup, GroupDialog, type GroupDraft } from "./components/GroupDialog";
 import { Footer } from "./components/Footer";
 import { GroupsSheet } from "./components/GroupsSheet";
+import { Logo } from "./components/Logo";
 import { PaymentDialog, type PaymentDraft } from "./components/PaymentDialog";
 import { ShareDialog } from "./components/ShareDialog";
 import { Spending } from "./components/Spending";
@@ -150,7 +151,7 @@ export default function App() {
     <div className="app" data-view={group ? view : "balances"}>
       <div className="band">
         <nav aria-label="Groups">
-          <strong>Hisaab</strong>
+          <Logo />
           <Tabs groups={state.groups} active={group?.id}
             onPick={pick} onNew={() => setOpen({ kind: "group", draft: blankGroup() })} />
           {group && <button className="switch" aria-haspopup="dialog" onClick={() => setOpen({ kind: "groups" })}>

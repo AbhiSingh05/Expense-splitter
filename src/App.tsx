@@ -17,6 +17,7 @@ import { PaymentDialog, type PaymentDraft } from "./components/PaymentDialog";
 import { ShareDialog } from "./components/ShareDialog";
 import { Spending } from "./components/Spending";
 import { SwipeRow } from "./components/SwipeRow";
+import { ObjectionTag } from "./components/Objections";
 import { Petals, Toran } from "./components/Toran";
 import { UpiDialog, type UpiDraft } from "./components/UpiDialog";
 import { WhoDialog } from "./components/WhoDialog";
@@ -24,6 +25,7 @@ import { apply, diff, invert, type Change } from "./lib/changes";
 import { firstName, useCloud, wasSignedIn } from "./lib/useCloud";
 import { rightTo, type Right } from "./lib/claims";
 import type { Claim } from "./lib/cloud";
+import type { Objection } from "./lib/objections";
 import { isUpiId } from "./lib/upi";
 import { blankDraft, draftFrom, newId, today, type ExpenseDraft } from "./lib/draft";
 import { balancesOf, settle, sharesOf } from "./lib/ledger";
@@ -132,6 +134,8 @@ export default function App() {
 
   /** In a shared group, people can change only what they added. The server enforces it too. */
   const canEdit = (id: string) => mode !== "cloud" || (about?.authors[id]?.can ?? true);
+  const objections = about?.objections ?? {};
+  const disputed = group?.expenses.filter((e) => objections[e.id]) ?? [];
   const viewed = open?.kind === "view" ? group?.expenses.find((e) => e.id === open.id) : undefined;
 
   // A friend deleted this group while a form for it was open.
@@ -275,9 +279,9 @@ export default function App() {
 
       {group && (
         <main>
-          <Settle group={group} claims={about?.claims ?? []} right={right} onAnswer={answer} onCancel={(id) => cloud.cancelClaim(group.id, id)} query={query} onPick={(q) => { setQuery(q); if (q) setView("expenses"); }} onShare={() => setOpen({ kind: "share" })} onUpi={(draft) => setOpen({ kind: "upi", draft })} onPay={(draft) => setOpen({ kind: "payment", draft })} onMessage={(text) => setToast({ text })} />
+          <Settle group={group} claims={about?.claims ?? []} disputed={disputed.reduce((sum, e) => sum + e.amount, 0)} right={right} onAnswer={answer} onCancel={(id) => cloud.cancelClaim(group.id, id)} query={query} onPick={(q) => { setQuery(q); if (q) setView("expenses"); }} onShare={() => setOpen({ kind: "share" })} onUpi={(draft) => setOpen({ kind: "upi", draft })} onPay={(draft) => setOpen({ kind: "payment", draft })} onMessage={(text) => setToast({ text })} />
           <Records group={group} query={query} onQuery={setQuery}
-            canEdit={canEdit} shared={shared}
+            canEdit={canEdit} shared={shared} objections={objections}
             onOpen={(e) => setOpen(canEdit(e.id) ? { kind: "expense", draft: draftFrom(e, group.members) } : { kind: "view", id: e.id })}
             onRemove={(id) => edit((g) => ({ ...g, expenses: g.expenses.filter((e) => e.id !== id) }), "Expense deleted")}
             onRemovePayment={(id) => edit((g) => ({ ...g, payments: g.payments.filter((p) => p.id !== id) }), "Payment deleted")} />
@@ -286,7 +290,7 @@ export default function App() {
       {group && <Footer synced={mode === "cloud"} status={backupStatus} onBackup={openBackup} onAbout={() => setOpen({ kind: "about" })}
         onInstall={install && (() => { void install.prompt(); setInstall(null); })} />}
 
-      {group && <BottomNav view={view} due={settle(balancesOf(group)).length} onView={setView} onAdd={addExpense} />}
+      {group && <BottomNav view={view} due={settle(balancesOf(group)).length} flagged={disputed.filter((e) => about?.authors[e.id]?.can).length} onView={setView} onAdd={addExpense} />}
 
       {open?.kind === "groups" && (
         <GroupsSheet groups={state.groups} active={group?.id} onClose={() => setOpen(null)} onPick={pick}
@@ -298,9 +302,10 @@ export default function App() {
           onRestore={(next, text) => { setQuery(""); setView("balances"); commit(next, text); }} />
       )}
 
-      {viewed && group && <ExpenseView expense={viewed} group={group} author={about?.authors[viewed.id]?.name ?? "a friend"} day={dateLabel(viewed.date)} onClose={() => setOpen(null)} />}
+      {viewed && group && <ExpenseView expense={viewed} group={group} author={about?.authors[viewed.id]?.name ?? "a friend"} day={dateLabel(viewed.date)} objections={objections[viewed.id] ?? []}
+        onObject={(reason) => { cloud.object(group.id, viewed, reason); setToast({ text: "Objection sent" }); }} onWithdraw={() => cloud.withdraw(group.id, viewed.id)} onClose={() => setOpen(null)} />}
       {open?.kind === "expense" && group && (
-        <ExpenseDialog draft={open.draft} members={group.members} onClose={() => setOpen(null)}
+        <ExpenseDialog objections={(open.draft.id && objections[open.draft.id]) || []} draft={open.draft} members={group.members} onClose={() => setOpen(null)}
           onChange={(draft) => setOpen({ kind: "expense", draft })}
           onSave={(x) => { setView("expenses"); setQuery(""); edit((g) => ({
             ...g, expenses: g.expenses.some((e) => e.id === x.id) ? g.expenses.map((e) => (e.id === x.id ? x : e)) : [...g.expenses, x],
@@ -441,6 +446,8 @@ function Hero({ group, onEdit, onAdd, onInvite }: { group: Group; onEdit: () => 
 interface SettleProps {
   group: Group;
   claims: Claim[];
+  /** Total of the expenses that someone says are wrong. */
+  disputed: number;
   right: (from: string, to: string) => Right;
   query: string;
   onAnswer: (c: Claim, yes: boolean) => void;
@@ -452,7 +459,7 @@ interface SettleProps {
   onMessage: (text: string) => void;
 }
 
-function Settle({ group, claims, right, query, onAnswer, onCancel, onPick, onShare, onUpi, onPay, onMessage }: SettleProps) {
+function Settle({ group, claims, disputed, right, query, onAnswer, onCancel, onPick, onShare, onUpi, onPay, onMessage }: SettleProps) {
   const transfers = settle(balancesOf(group));
   const name = nameIn(group);
   const text = summaryText(group);
@@ -465,6 +472,7 @@ function Settle({ group, claims, right, query, onAnswer, onCancel, onPick, onSha
     <aside>
       <section className="slip">
         <h2>Settle up</h2>
+        {disputed > 0 && <p className="flag">{formatMoney(disputed)} of the expenses here has an objection. Sort that out before you pay.</p>}
         {claims.filter((c) => c.payment.to === group.me && !c.denied).map((c) => (
           <div key={c.payment.id} className="claim">
             <p>{c.payment.from === c.payment.to || c.by === name(c.payment.from) ? <><b>{c.by}</b> says they paid you</> : <><b>{c.by}</b> says <b>{name(c.payment.from)}</b> paid you</>} <strong>{formatMoney(c.payment.amount)}</strong></p>
@@ -524,12 +532,13 @@ interface RecordsProps {
   /** False for records that a friend added. */
   canEdit: (id: string) => boolean;
   shared: boolean;
+  objections: Record<string, Objection[]>;
   onOpen: (e: Expense) => void;
   onRemove: (id: string) => void;
   onRemovePayment: (id: string) => void;
 }
 
-function Records({ group, query, onQuery, canEdit, shared, onOpen, onRemove, onRemovePayment }: RecordsProps) {
+function Records({ group, query, onQuery, canEdit, shared, objections, onOpen, onRemove, onRemovePayment }: RecordsProps) {
   const name = nameIn(group);
   const days = useMemo(() => {
     const find = nameIn(group);
@@ -563,7 +572,7 @@ function Records({ group, query, onQuery, canEdit, shared, onOpen, onRemove, onR
               <SwipeRow key={e.id} id={e.id} locked={!canEdit(e.id)} onDelete={() => onRemove(e.id)}>
                 <button className="row" onClick={() => onOpen(e)}>
                   <CategoryIcon name={e.category} />
-                  <span><b>{e.title}</b><small><Avatar members={group.members} id={e.paidBy} />{name(e.paidBy)} paid, {e.bill ? `${e.bill.items.length} item${e.bill.items.length === 1 ? "" : "s"}, ` : ""}split {Object.keys(e.split).length === 1 ? `to ${name(Object.keys(e.split)[0]!)}` : `${Object.keys(e.split).length} ways`}</small></span>
+                  <span><b>{e.title}</b><small><Avatar members={group.members} id={e.paidBy} />{name(e.paidBy)} paid, {e.bill ? `${e.bill.items.length} item${e.bill.items.length === 1 ? "" : "s"}, ` : ""}split {Object.keys(e.split).length === 1 ? `to ${name(Object.keys(e.split)[0]!)}` : `${Object.keys(e.split).length} ways`}</small><ObjectionTag list={objections[e.id] ?? []} /></span>
                   <span><b>{formatMoney(e.amount)}</b><small>{sharesOf(e)[group.me] ? `${name(group.me) === "You" ? "Your" : `${name(group.me)}'s`} share ${formatMoney(sharesOf(e)[group.me]!)}` : "Not in this one"}</small></span>
                 </button>
               </SwipeRow>

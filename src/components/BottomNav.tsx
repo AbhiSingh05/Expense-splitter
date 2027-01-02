@@ -9,13 +9,13 @@ const ICONS: Record<View | "add", string> = {
 };
 const Icon = ({ name }: { name: View | "add" }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[name]} /></svg>;
 
-interface Props { view: View; due: number; onView: (v: View) => void; onAdd: () => void }
+interface Props { view: View; due: number; flagged: number; onView: (v: View) => void; onAdd: () => void }
 
 /** Phones only. Wider screens show all three views together. */
-export function BottomNav({ view, due, onView, onAdd }: Props) {
+export function BottomNav({ view, due, flagged, onView, onAdd }: Props) {
   const tab = (name: View, label: string) => (
     <button aria-current={view === name ? "page" : undefined} onClick={() => onView(name)}>
-      <span><Icon name={name} />{name === "settle" && due > 0 && <em aria-label={`${due} payments due`}>{due}</em>}</span>{label}
+      <span><Icon name={name} />{name === "settle" && due > 0 && <em aria-label={`${due} payments due`}>{due}</em>}{name === "expenses" && flagged > 0 && <em aria-label={`${flagged} of your expenses have an objection`}>{flagged}</em>}</span>{label}
     </button>
   );
   return (

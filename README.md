@@ -50,6 +50,8 @@ npm run dev
   without reading the record. Someone who joined also controls their own name and UPI ID.
 - **Only the receiver can confirm a payment.** "I have paid" waits for their yes (`src/lib/claims.ts`). Each phone decides this
   from who wrote the record, which the rules guarantee.
+- **Anyone can object to an expense,** with a reason that everyone sees. It never changes the balances by itself, so it cannot
+  be used to dodge a debt.
 - **Access is enforced on the server** by `firestore.rules`. Only members can read a group, and joining needs the token of an
   invite that a member made and can turn off.
 - **Firebase loads only for people who sign in**, so everyone else downloads about a third of the code.

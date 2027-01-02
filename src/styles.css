@@ -346,6 +346,14 @@ label .hint { font-weight: 400 }
 .claim button { border: 1.5px solid #2b0b11 } .claim .yes { flex: 1; background: #2b0b11; color: #fff }
 .wait { font-style: normal; font-size: 15px; color: var(--soft); text-align: right }
 .wait button { min-height: 36px; padding: 0 4px; color: var(--link); text-decoration: underline; text-underline-offset: 4px }
+.flag { color: light-dark(#a8182b, #ff9ba6); font-size: 15px; font-weight: 650; line-height: 1.3 }
+.row .flag { display: flex; align-items: center; gap: 5px; margin-top: 2px } .row .flag svg { width: 17px; flex: none }
+.objections { display: grid; gap: 10px; padding: 14px 16px; border-radius: 12px; background: #a8182b; color: #fff; overflow-wrap: anywhere }
+.objections p { display: flex; gap: 10px } .objections svg { width: 22px; height: 24px; flex: none } .objections small { display: block; font-size: 15px; color: #ffdfe3 }
+.objections button { justify-self: start; border: 1.5px solid #fff }
+.objecting { display: grid; gap: 16px } .objecting label { display: grid; gap: 5px; font-weight: 600 }
+.quick { display: flex; flex-wrap: wrap; gap: 8px } .quick button { background: var(--tint); font-weight: 500 } .quick [aria-pressed="true"] { background: var(--band); color: #fff }
+textarea { width: 100%; padding: 10px 12px; border: 1.5px solid light-dark(#b98a92, #8a5560); border-radius: 8px; background: var(--bg); color: inherit; font: inherit; font-weight: 400; resize: vertical }
 .found { padding: 14px 16px; border-radius: 10px; background: var(--tint); overflow-wrap: anywhere }
 .found > b { display: block; font-size: 24px; line-height: 1.2; font-stretch: 85% }
 .found small, .choices small { display: block; font-size: 15px; color: var(--soft); font-weight: 400 }

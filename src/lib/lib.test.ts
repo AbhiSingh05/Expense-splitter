@@ -8,6 +8,7 @@ import { backupName, fingerprint, isUntouched, makeBackup, mergeBackup, readBack
 import { billShares, blankBill, readBill, type BillDraft } from "./bill";
 import { apply, diff, invert } from "./changes";
 import { rightTo, sortPayments } from "./claims";
+import { groupObjections, isObjection, objectionId, printOf } from "./objections";
 import { asksOf, payers, shareText } from "./share";
 import { findRef, isUpiId, upiLink } from "./upi";
 
@@ -273,6 +274,20 @@ describe("who may say money was paid", () => {
     expect(rightTo("shiv", "abhi", "shiv", false, ["abhi"])).toBe("claim");
     expect(rightTo("ravi", "abhi", "shiv", false, ["abhi"])).toBeNull();
     expect(rightTo("shiv", "ravi", "abhi", true, ["shiv", "ravi"])).toBeNull();
+  });
+});
+
+describe("objections", () => {
+  const e = group().expenses[0]!;
+  const said = (to: string, print = printOf(e)) => ({ id: objectionId(to), author: "S", objection: { to, reason: "I was not there", print } });
+  it("shows who objected, and notices a later edit", () => {
+    expect(groupObjections([said(e.id)], [e], "S", () => "Shivam")[e.id]).toEqual([{ by: "Shivam", mine: true, reason: "I was not there", changed: false }]);
+    expect(groupObjections([said(e.id)], [{ ...e, amount: 5 }], "A", () => "Shivam")[e.id]![0]).toMatchObject({ mine: false, changed: true });
+  });
+  it("drops objections to deleted expenses", () => expect(groupObjections([said("gone")], [e], "S", () => "x")).toEqual({}));
+  it("is never mistaken for an expense", () => {
+    expect(isObjection(said(e.id))).toBe(true);
+    expect(isObjection(e)).toBe(false);
   });
 });
 

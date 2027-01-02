@@ -3,9 +3,11 @@ import { changeMode, readSplit, toExpense, withBill, type ExpenseDraft } from ".
 import { formatMoney, parseMoney } from "../lib/money";
 import { CATEGORIES, type Expense, type Member, type SplitMode } from "../lib/types";
 import { Avatar, colourOf } from "./Avatar";
+import type { Objection } from "../lib/objections";
 import { BillEditor } from "./BillEditor";
 import { CategoryIcon } from "./CategoryIcon";
 import { Dialog } from "./Dialog";
+import { ObjectionList } from "./Objections";
 
 const MODES: Record<SplitMode, { label: string; unit: string }> = {
   equal: { label: "Equally", unit: "" },
@@ -18,13 +20,14 @@ const MODES: Record<SplitMode, { label: string; unit: string }> = {
 interface Props {
   draft: ExpenseDraft;
   members: Member[];
+  objections: Objection[];
   onChange: (d: ExpenseDraft) => void;
   onSave: (e: Expense) => void;
   onDelete: (id: string) => void;
   onClose: () => void;
 }
 
-export function ExpenseDialog({ draft: d, members, onChange, onSave, onDelete, onClose }: Props) {
+export function ExpenseDialog({ draft: d, members, objections, onChange, onSave, onDelete, onClose }: Props) {
   const [error, setError] = useState("");
   const set = (patch: Partial<ExpenseDraft>) => { setError(""); onChange({ ...d, ...patch }); };
   const result = readSplit(d, members);
@@ -62,6 +65,7 @@ export function ExpenseDialog({ draft: d, members, onChange, onSave, onDelete, o
       {d.id && <button type="button" className="quiet danger" onClick={() => onDelete(d.id!)}>Delete</button>}
       <button className="main">{d.id ? "Save changes" : "Add expense"}</button>
     </>}>
+      <ObjectionList list={objections}><small>Fix it and save, or delete it. If it is right, talk to them: only they can remove the objection.</small></ObjectionList>
       <div className="steps" ref={box} data-step={step}>
       <div className="step one">
       <label className="amount">

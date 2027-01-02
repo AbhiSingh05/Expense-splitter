@@ -8,6 +8,7 @@ import {
   type DocumentData,
 } from "firebase/firestore";
 import type { Change } from "./changes";
+import { groupObjections, isObjection, MAX_REASON, objectionId, printOf, type Objection, type ObjectionRecord } from "./objections";
 import { sortPayments } from "./claims";
 import { CONFIG, EMULATOR } from "./cloudConfig";
 import { isExpense, isPayment } from "./store";
@@ -16,7 +17,7 @@ import type { Expense, Group, Member, Payment } from "./types";
 export interface Person { uid: string; name: string; email: string; photo: string | null }
 export type Sync = "synced" | "saving" | "offline";
 /** What the cloud knows about a group beyond its accounts. */
-export interface Info { owner: boolean; size: number; claimed: boolean; taken: string[]; invite: string | null; authors: Record<string, Author>; claims: Claim[] }
+export interface Info { owner: boolean; size: number; claimed: boolean; taken: string[]; invite: string | null; authors: Record<string, Author>; claims: Claim[]; objections: Record<string, Objection[]> }
 /** Someone says money was paid, but the person who should have it has not confirmed. It does not count yet. */
 export interface Claim { payment: Payment; by: string; mine: boolean; denied: boolean }
 /** Who added a record. "can" is whether the person signed in may change it. */
@@ -87,7 +88,9 @@ function read(id: string, d: DocumentData): { group: Group; info: Info } {
     .sort(([a, x], [b, y]) => Number(x.order) - Number(y.order) || a.localeCompare(b))
     .map(([mid, m]) => ({ id: mid, name: String(m.name ?? "?"), ...(typeof m.upi === "string" && { upi: m.upi }) }));
   const uids = d.uids as string[], owner = d.owner as string, by = new Map<string, string>();
-  let expenses = unpack<Expense>(d.expenses, owner, uids, by), payments = unpack<Payment>(d.payments, owner, uids, by);
+  const stored = unpack<Expense | ObjectionRecord>(d.expenses, owner, uids, by);
+  const said = stored.filter(isObjection).map((r) => ({ ...r, author: by.get(r.id)! }));
+  let expenses = stored.filter((r): r is Expense => !isObjection(r)), payments = unpack<Payment>(d.payments, owner, uids, by);
   // A person can be removed on one phone while another phone, offline, adds an expense with them.
   const used = [...expenses.flatMap((e) => [e.paidBy, ...Object.keys(e.split ?? {}), ...(e.bill?.items ?? []).flatMap((x) => x.who)]), ...payments.flatMap((p) => [p.from, p.to])];
   for (const mid of new Set(used)) if (typeof mid === "string" && !members.some((m) => m.id === mid)) members.push({ id: mid, name: "Removed person" });
@@ -98,6 +101,7 @@ function read(id: string, d: DocumentData): { group: Group; info: Info } {
   const { counted, claims } = sortPayments(payments, { people, uids, owner, by, me: uid() }, (mid) => members.find((m) => m.id === mid)?.name);
   payments = counted;
   const taken = Object.entries(people).filter(([u]) => u !== uid() && (d.uids as string[]).includes(u)).map(([, mid]) => mid);
+  const objections = groupObjections(said, expenses, uid(), (author) => members.find((m) => m.id === people[author])?.name ?? "Someone who left");
   const mine = people[uid()];
   const claimed = !!mine && ids.has(mine);
   const authors = Object.fromEntries([...by].map(([rid, author]) => [rid, {
@@ -106,7 +110,7 @@ function read(id: string, d: DocumentData): { group: Group; info: Info } {
   }]));
   return {
     group: { id, name: String(d.name), me: claimed ? mine : (members.find((m) => !taken.includes(m.id)) ?? members[0]!).id, members, expenses, payments },
-    info: { owner: d.owner === uid(), size: (d.uids as string[]).length, claimed, taken, invite: (d.invite as string | null | undefined) ?? null, authors, claims },
+    info: { owner: d.owner === uid(), size: (d.uids as string[]).length, claimed, taken, invite: (d.invite as string | null | undefined) ?? null, authors, claims, objections },
   };
 }
 
@@ -132,6 +136,13 @@ function upgrade(id: string, d: DocumentData) {
 
 export const claimPaid = (gid: string, p: Payment) => report(updateDoc(groupRef(gid), new FieldPath("payments", uid(), p.id), pack(p)));
 export const cancelClaim = (gid: string, id: string) => report(updateDoc(groupRef(gid), new FieldPath("payments", uid(), id), deleteField()));
+
+export const object = (gid: string, e: Expense, reason: string) => {
+  const record: ObjectionRecord = { id: objectionId(e.id), objection: { to: e.id, reason: reason.trim().slice(0, MAX_REASON), print: printOf(e) } };
+  return report(updateDoc(groupRef(gid), new FieldPath("expenses", uid(), record.id), JSON.stringify({ at: Date.now(), r: record })));
+};
+export const withdraw = (gid: string, expense: string) =>
+  report(updateDoc(groupRef(gid), new FieldPath("expenses", uid(), objectionId(expense)), deleteField()));
 
 let listener: Listener;
 let stop: (() => void) | null = null;

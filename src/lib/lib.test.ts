@@ -9,6 +9,7 @@ import { billShares, blankBill, readBill, type BillDraft } from "./bill";
 import { apply, diff, invert } from "./changes";
 import { rightTo, sortPayments } from "./claims";
 import { groupObjections, isObjection, objectionId, printOf } from "./objections";
+import { entriesFor, readHistory } from "./history";
 import { asksOf, payers, shareText } from "./share";
 import { findRef, isUpiId, upiLink } from "./upi";
 
@@ -288,6 +289,27 @@ describe("objections", () => {
   it("is never mistaken for an expense", () => {
     expect(isObjection(said(e.id))).toBe(true);
     expect(isObjection(e)).toBe(false);
+  });
+});
+
+describe("history", () => {
+  const before = group(), e = before.expenses[0]!;
+  const lines = (edit: (g: typeof before) => void) => { const after = structuredClone(before); edit(after); return entriesFor(diff([before], [after]), before, after, 5); };
+  it("says what changed in an expense, from and to", () => {
+    const [line] = lines((g) => { Object.assign(g.expenses[0]!, { amount: 80000, paidBy: "p3" }); });
+    expect(line).toMatchObject({ kind: "edit", id: e.id, about: e.title, was: [["Amount", formatMoney(e.amount), "₹800"], ["Paid by", "Person 2", "Person 3"]] });
+  });
+  it("notices a split that only moves shares around", () =>
+    expect(lines((g) => { g.expenses[2]!.split = { ...g.expenses[2]!.split, you: 5 }; })[0]!.was).toEqual([["Split", "", "Shares changed"]]));
+  it("covers adding, deleting, payments and people", () => {
+    const all = lines((g) => { g.expenses.shift(); g.payments.pop(); g.members[1]!.upi = "x1@upi"; g.members.push({ id: "n", name: "Dev" }); });
+    expect(all.map((l) => l.kind).sort()).toEqual(["delete", "group", "unpaid"]);
+    expect(all.find((l) => l.kind === "group")!.was).toEqual([["UPI ID of Person 2", "", "x1@upi"], ["Person", "", "Dev"]]);
+  });
+  it("reads newest first and skips damaged lines", () => {
+    const line = (at: number) => JSON.stringify({ at, kind: "add", about: "x" });
+    const log = { A: { a: line(1), b: "{", c: JSON.stringify({ at: 3, kind: "hack" }) }, B: { d: line(2) } };
+    expect(readHistory(log, "A", (u) => u).map((x) => [x.by, x.at, x.mine])).toEqual([["B", 2, false], ["A", 1, true]]);
   });
 });
 

@@ -52,6 +52,8 @@ npm run dev
   from who wrote the record, which the rules guarantee.
 - **Anyone can object to an expense,** with a reason that everyone sees. It never changes the balances by itself, so it cannot
   be used to dodge a debt.
+- **History cannot be rewritten.** Every change goes out in the same write as a line of history, and the rules refuse a changed
+  expense without one (`keepsHistory` in `firestore.rules`). Lines can be added but never edited or removed.
 - **Access is enforced on the server** by `firestore.rules`. Only members can read a group, and joining needs the token of an
   invite that a member made and can turn off.
 - **Firebase loads only for people who sign in**, so everyone else downloads about a third of the code.

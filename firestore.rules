@@ -4,6 +4,9 @@ rules_version = '2';
 // Someone new gets in only with the token of an invite that a member made.
 //
 // Expenses and payments are kept per author, as expenses.<uid>.<id>, so each person can change only their own.
+// Once a group has history ("log"), no expense or payment can change without a new line in it, and lines are never
+// edited or removed.
+//
 // Only the person behind a name can change that name or its UPI ID. Names nobody has claimed are open to all members.
 service cloud.firestore {
   match /databases/{db}/documents {
@@ -11,7 +14,8 @@ service cloud.firestore {
     function me() { return request.auth.uid; }
 
     function wellFormed(d) {
-      return d.keys().hasOnly(['v', 'name', 'members', 'expenses', 'payments', 'owner', 'uids', 'people', 'invite', 'joined', 'createdAt'])
+      return d.keys().hasOnly(['v', 'name', 'members', 'expenses', 'payments', 'owner', 'uids', 'people', 'invite', 'joined', 'createdAt', 'log'])
+        && d.get('log', {}) is map
         && d.v == 1
         && d.name is string && d.name.size() > 0 && d.name.size() <= 80
         && d.members is map && d.members.size() > 0 && d.members.size() <= 60
@@ -28,7 +32,8 @@ service cloud.firestore {
         && request.resource.data.uids == [me()]
         && request.resource.data.people.keys().hasOnly([me()])
         && request.resource.data.expenses.keys().hasOnly([me()])
-        && request.resource.data.payments.keys().hasOnly([me()]);
+        && request.resource.data.payments.keys().hasOnly([me()])
+        && request.resource.data.get('log', {}).keys().hasOnly([me()]);
 
       allow update: if signedIn() && wellFormed(request.resource.data)
         && request.resource.data.owner == resource.data.owner
@@ -47,7 +52,17 @@ service cloud.firestore {
           && ownRecords(request.resource.data.expenses, resource.data.expenses)
           && ownRecords(request.resource.data.payments, resource.data.payments)
           && !request.resource.data.members.diff(resource.data.members).affectedKeys().hasAny(claimedByOthers())
-          && !(request.resource.data.people.get(me(), '') in claimedByOthers());
+          && !(request.resource.data.people.get(me(), '') in claimedByOthers())
+          && keepsHistory();
+      }
+      function keepsHistory() {
+        let before = resource.data.get('log', {});
+        let after = request.resource.data.get('log', {});
+        let lines = after.get(me(), {}).diff(before.get(me(), {}));
+        let moved = request.resource.data.expenses != resource.data.expenses || request.resource.data.payments != resource.data.payments;
+        return after.diff(before).affectedKeys().hasOnly([me()])
+          && lines.removedKeys().size() == 0 && lines.changedKeys().size() == 0
+          && (before.size() == 0 || !moved || lines.addedKeys().size() > 0);
       }
       function claimedByOthers() {
         return resource.data.people.values().toSet().difference([resource.data.people.get(me(), '')].toSet());

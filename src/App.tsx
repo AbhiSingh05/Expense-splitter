@@ -11,6 +11,7 @@ import { ExpenseDialog } from "./components/ExpenseDialog";
 import { blankGroup, GroupDialog, type GroupDraft } from "./components/GroupDialog";
 import { Footer } from "./components/Footer";
 import { GroupsSheet } from "./components/GroupsSheet";
+import { HistoryDialog } from "./components/History";
 import { InviteDialog } from "./components/InviteDialog";
 import { Logo } from "./components/Logo";
 import { PaymentDialog, type PaymentDraft } from "./components/PaymentDialog";
@@ -25,6 +26,7 @@ import { apply, diff, invert, type Change } from "./lib/changes";
 import { firstName, useCloud, wasSignedIn } from "./lib/useCloud";
 import { rightTo, type Right } from "./lib/claims";
 import type { Claim } from "./lib/cloud";
+import type { Line } from "./lib/history";
 import type { Objection } from "./lib/objections";
 import { isUpiId } from "./lib/upi";
 import { blankDraft, draftFrom, newId, today, type ExpenseDraft } from "./lib/draft";
@@ -46,6 +48,7 @@ type Open =
   | { kind: "share" }
   | { kind: "about" }
   | { kind: "account" }
+  | { kind: "history"; since: number }
   | { kind: "invite" }
   | { kind: "who" };
 /** Chrome's install prompt, which TypeScript does not know about. */
@@ -68,6 +71,9 @@ const lastGroup = () => { try { return localStorage.getItem(ACTIVE) ?? ""; } cat
 
 /** What to put back, and the group that was open at the time. */
 interface Undo { changes: Change[]; active: string }
+
+/** When this person last opened a group's history on this device. */
+const readSeen = (key: string) => { try { return Number(localStorage.getItem(key)) || 0; } catch { return 0; } };
 
 export default function App() {
   const [state, setState] = useState<State>(() => (wasSignedIn() ? { groups: [], active: lastGroup() } : load()));
@@ -135,13 +141,23 @@ export default function App() {
   /** In a shared group, people can change only what they added. The server enforces it too. */
   const canEdit = (id: string) => mode !== "cloud" || (about?.authors[id]?.can ?? true);
   const objections = about?.objections ?? {};
+  const history = about?.history ?? [];
+  const seenKey = `hisaab.seen.${group?.id}`;
+  const [seen, setSeen] = useState<Record<string, number>>({});
+  const seenAt = (group && seen[group.id]) ?? readSeen(seenKey);
+  const openHistory = () => {
+    setOpen({ kind: "history", since: seenAt });
+    const now = Math.max(Date.now(), history[0]?.at ?? 0);
+    setSeen({ ...seen, [group!.id]: now });
+    try { localStorage.setItem(seenKey, String(now)); } catch { /* only a convenience */ }
+  };
   const disputed = group?.expenses.filter((e) => objections[e.id]) ?? [];
   const viewed = open?.kind === "view" ? group?.expenses.find((e) => e.id === open.id) : undefined;
 
   // A friend deleted this group while a form for it was open.
   const showing = useRef(group?.id);
   useEffect(() => {
-    if (showing.current !== group?.id) setOpen((o) => (o && ["expense", "view", "payment", "upi", "share", "invite"].includes(o.kind) ? null : o));
+    if (showing.current !== group?.id) setOpen((o) => (o && ["expense", "view", "payment", "upi", "share", "invite", "history"].includes(o.kind) ? null : o));
     showing.current = group?.id;
   }, [group?.id]);
 
@@ -149,14 +165,14 @@ export default function App() {
   const mutate = (next: State): Undo => {
     const changes = diff(state.groups, next.groups);
     setState((now) => ({ active: next.active, groups: apply(now.groups, changes) }));
-    cloud.push(changes, next.groups);
+    cloud.push(changes, state.groups, next.groups);
     return { changes, active: state.active };
   };
   const undo = ({ changes, active }: Undo) => {
     const back = invert(changes);
     const groups = apply(state.groups, back);
     setState((now) => ({ ...now, groups: apply(now.groups, back), active: groups.some((g) => g.id === active) ? active : groups[0]?.id ?? "" }));
-    cloud.push(back, groups);
+    cloud.push(back, state.groups, groups);
     setToast(null);
   };
   const commit = (next: State, text: string) => {
@@ -172,7 +188,7 @@ export default function App() {
 
   const recordPayment = (p: Payment) => {
     if (right(p.from, p.to) === "claim") {
-      cloud.claimPaid(group!.id, p);
+      cloud.claimPaid(group!, p);
       setOpen(null);
       return setToast({ text: `${receiver(p)} will be asked to confirm` });
     }
@@ -185,7 +201,7 @@ export default function App() {
   const recordUpi = (p: Payment) => {
     setToast(null);
     fromUpi.current = undefined;
-    if (right(p.from, p.to) === "claim") return cloud.claimPaid(group!.id, p);
+    if (right(p.from, p.to) === "claim") return cloud.claimPaid(group!, p);
     fromUpi.current = mutate({ ...state, groups: state.groups.map((g) => (g.id === group!.id ? { ...g, payments: [...g.payments, p] } : g)) });
   };
   const closeUpi = (recorded: boolean) => {
@@ -198,7 +214,7 @@ export default function App() {
     const { from, to, amount, date, ref } = c.payment;
     const reply: Payment = { id: newId(), from, to, amount, date, ...(ref && { ref }), claim: c.payment.id };
     if (yes) return recordPayment(reply);
-    cloud.claimPaid(group!.id, { ...reply, denied: true });
+    cloud.claimPaid(group!, { ...reply, denied: true });
     setToast({ text: `${c.by} will see that it has not arrived` });
   };
   /** Saved while typing, because opening a UPI app can close this page. */
@@ -279,9 +295,10 @@ export default function App() {
 
       {group && (
         <main>
-          <Settle group={group} claims={about?.claims ?? []} disputed={disputed.reduce((sum, e) => sum + e.amount, 0)} right={right} onAnswer={answer} onCancel={(id) => cloud.cancelClaim(group.id, id)} query={query} onPick={(q) => { setQuery(q); if (q) setView("expenses"); }} onShare={() => setOpen({ kind: "share" })} onUpi={(draft) => setOpen({ kind: "upi", draft })} onPay={(draft) => setOpen({ kind: "payment", draft })} onMessage={(text) => setToast({ text })} />
+          <Settle group={group} claims={about?.claims ?? []} disputed={disputed.reduce((sum, e) => sum + e.amount, 0)} right={right} onAnswer={answer} onCancel={(p) => cloud.cancelClaim(group, p)} query={query} onPick={(q) => { setQuery(q); if (q) setView("expenses"); }} onShare={() => setOpen({ kind: "share" })} onUpi={(draft) => setOpen({ kind: "upi", draft })} onPay={(draft) => setOpen({ kind: "payment", draft })} onMessage={(text) => setToast({ text })} />
           <Records group={group} query={query} onQuery={setQuery}
             canEdit={canEdit} shared={shared} objections={objections}
+            history={mode === "cloud" ? history : null} unread={history.filter((h) => !h.mine && h.at > seenAt).length} onHistory={openHistory}
             onOpen={(e) => setOpen(canEdit(e.id) ? { kind: "expense", draft: draftFrom(e, group.members) } : { kind: "view", id: e.id })}
             onRemove={(id) => edit((g) => ({ ...g, expenses: g.expenses.filter((e) => e.id !== id) }), "Expense deleted")}
             onRemovePayment={(id) => edit((g) => ({ ...g, payments: g.payments.filter((p) => p.id !== id) }), "Payment deleted")} />
@@ -302,8 +319,8 @@ export default function App() {
           onRestore={(next, text) => { setQuery(""); setView("balances"); commit(next, text); }} />
       )}
 
-      {viewed && group && <ExpenseView expense={viewed} group={group} author={about?.authors[viewed.id]?.name ?? "a friend"} day={dateLabel(viewed.date)} objections={objections[viewed.id] ?? []}
-        onObject={(reason) => { cloud.object(group.id, viewed, reason); setToast({ text: "Objection sent" }); }} onWithdraw={() => cloud.withdraw(group.id, viewed.id)} onClose={() => setOpen(null)} />}
+      {viewed && group && <ExpenseView expense={viewed} group={group} author={about?.authors[viewed.id]?.name ?? "a friend"} day={dateLabel(viewed.date)} objections={objections[viewed.id] ?? []} history={history.filter((h) => h.id === viewed.id)}
+        onObject={(reason) => { cloud.object(group.id, viewed, reason); setToast({ text: "Objection sent" }); }} onWithdraw={() => cloud.withdraw(group.id, viewed)} onClose={() => setOpen(null)} />}
       {open?.kind === "expense" && group && (
         <ExpenseDialog objections={(open.draft.id && objections[open.draft.id]) || []} draft={open.draft} members={group.members} onClose={() => setOpen(null)}
           onChange={(draft) => setOpen({ kind: "expense", draft })}
@@ -330,6 +347,7 @@ export default function App() {
           onChange={(draft) => setOpen({ kind: "payment", draft })}
           onSave={recordPayment} />
       )}
+      {open?.kind === "history" && group && <HistoryDialog events={history} group={group} since={open.since} onClose={() => setOpen(null)} />}
       {open?.kind === "account" && <AccountDialog cloud={cloud} onClose={() => setOpen(null)} />}
       {open?.kind === "invite" && group && mode === "cloud" && <InviteDialog group={group} cloud={cloud} onClose={() => setOpen(null)} />}
       {group && mode === "cloud" && about && !about.claimed && (!open || open.kind === "who")
@@ -451,7 +469,7 @@ interface SettleProps {
   right: (from: string, to: string) => Right;
   query: string;
   onAnswer: (c: Claim, yes: boolean) => void;
-  onCancel: (id: string) => void;
+  onCancel: (p: Payment) => void;
   onPick: (q: string) => void;
   onShare: () => void;
   onUpi: (d: UpiDraft) => void;
@@ -485,7 +503,7 @@ function Settle({ group, claims, disputed, right, query, onAnswer, onCancel, onP
           <div key={c.payment.id} className="claim">
             <p><b>{name(c.payment.to)}</b> says your <strong>{formatMoney(c.payment.amount)}</strong> has not arrived.</p>
             <small>Check your UPI app, or talk to them.</small>
-            <div><button onClick={() => onCancel(c.payment.id)}>OK, remove it</button></div>
+            <div><button onClick={() => onCancel(c.payment)}>OK, remove it</button></div>
           </div>
         ))}
         {transfers.length ? (
@@ -498,7 +516,7 @@ function Settle({ group, claims, disputed, right, query, onAnswer, onCancel, onP
                   const may = right(t.from, t.to);
                   const sent = claims.find((c) => c.mine && !c.denied && c.payment.from === t.from && c.payment.to === t.to);
                   if (!may) return <em className="wait">Only {name(t.to)} can confirm this</em>;
-                  if (sent) return <em className="wait">Waiting for {name(t.to)} to confirm {formatMoney(sent.payment.amount)} <button onClick={() => onCancel(sent.payment.id)}>Cancel</button></em>;
+                  if (sent) return <em className="wait">Waiting for {name(t.to)} to confirm {formatMoney(sent.payment.amount)} <button onClick={() => onCancel(sent.payment)}>Cancel</button></em>;
                   return <>
                     <button className="upi-pay" aria-label={`UPI payment from ${name(t.from)} to ${name(t.to)}`}
                       onClick={() => onUpi({ from: t.from, to: t.to, amount: moneyInput(t.amount), upi: group.members.find((m) => m.id === t.to)?.upi ?? "" })}>
@@ -533,12 +551,16 @@ interface RecordsProps {
   canEdit: (id: string) => boolean;
   shared: boolean;
   objections: Record<string, Objection[]>;
+  /** Null without an account. */
+  history: Line[] | null;
+  unread: number;
+  onHistory: () => void;
   onOpen: (e: Expense) => void;
   onRemove: (id: string) => void;
   onRemovePayment: (id: string) => void;
 }
 
-function Records({ group, query, onQuery, canEdit, shared, objections, onOpen, onRemove, onRemovePayment }: RecordsProps) {
+function Records({ group, query, onQuery, canEdit, shared, objections, history, unread, onHistory, onOpen, onRemove, onRemovePayment }: RecordsProps) {
   const name = nameIn(group);
   const days = useMemo(() => {
     const find = nameIn(group);
@@ -557,6 +579,7 @@ function Records({ group, query, onQuery, canEdit, shared, objections, onOpen, o
     <section className="records" ref={list}>
       <div className="records-head">
         <h2>Expenses</h2>
+        {history && <button className="see-history" onClick={onHistory}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.500-5.800M4 4v4.500h4.500M12 8v4.500l3 2" /></svg>History{unread > 0 && <em>{unread} new</em>}</button>}
         {any && <input id="search" type="search" aria-label="Search expenses" placeholder="Search by name, person or category" value={query} onChange={(e) => onQuery(e.target.value)} />}
       </div>
       {any && <p className="swipe-hint">{shared ? "Tap an expense to open it. You can change or delete the ones you added." : "Swipe a row left to delete it, or tap an expense to edit it."}</p>}
@@ -572,7 +595,7 @@ function Records({ group, query, onQuery, canEdit, shared, objections, onOpen, o
               <SwipeRow key={e.id} id={e.id} locked={!canEdit(e.id)} onDelete={() => onRemove(e.id)}>
                 <button className="row" onClick={() => onOpen(e)}>
                   <CategoryIcon name={e.category} />
-                  <span><b>{e.title}</b><small><Avatar members={group.members} id={e.paidBy} />{name(e.paidBy)} paid, {e.bill ? `${e.bill.items.length} item${e.bill.items.length === 1 ? "" : "s"}, ` : ""}split {Object.keys(e.split).length === 1 ? `to ${name(Object.keys(e.split)[0]!)}` : `${Object.keys(e.split).length} ways`}</small><ObjectionTag list={objections[e.id] ?? []} /></span>
+                  <span><b>{e.title}</b><small><Avatar members={group.members} id={e.paidBy} />{name(e.paidBy)} paid, {e.bill ? `${e.bill.items.length} item${e.bill.items.length === 1 ? "" : "s"}, ` : ""}split {Object.keys(e.split).length === 1 ? `to ${name(Object.keys(e.split)[0]!)}` : `${Object.keys(e.split).length} ways`}{history?.some((h) => h.kind === "edit" && h.id === e.id) && ", edited"}</small><ObjectionTag list={objections[e.id] ?? []} /></span>
                   <span><b>{formatMoney(e.amount)}</b><small>{sharesOf(e)[group.me] ? `${name(group.me) === "You" ? "Your" : `${name(group.me)}'s`} share ${formatMoney(sharesOf(e)[group.me]!)}` : "Not in this one"}</small></span>
                 </button>
               </SwipeRow>

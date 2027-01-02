@@ -117,13 +117,13 @@ export function useCloud(handlers: Handlers) {
     available: !!CONFIG, mode, person, info, sync, invite, ready, prepare,
     signIn: () => cloud.current!.signIn(),
     signOut: () => cloud.current!.leaveAccount(),
-    push: (changes: Change[], after: Group[]) => { if (mode === "cloud") cloud.current!.push(changes, after); },
+    push: (changes: Change[], before: Group[], after: Group[]) => { if (mode === "cloud") cloud.current!.push(changes, before, after); },
     makeInvite: (g: Group) => cloud.current!.makeInvite(g),
     stopInvite: (g: Group) => cloud.current!.stopInvite(g),
     object: (gid: string, e: Expense, reason: string) => void cloud.current!.object(gid, e, reason),
-    withdraw: (gid: string, expense: string) => void cloud.current!.withdraw(gid, expense),
-    claimPaid: (gid: string, p: Payment) => void cloud.current!.claimPaid(gid, p),
-    cancelClaim: (gid: string, id: string) => void cloud.current!.cancelClaim(gid, id),
+    withdraw: (gid: string, e: Expense) => void cloud.current!.withdraw(gid, e),
+    claimPaid: (g: Group, p: Payment) => void cloud.current!.claimPaid(g.id, p, g.members),
+    cancelClaim: (g: Group, p: Payment) => void cloud.current!.cancelClaim(g.id, p, g.members),
     claim: (...args: Parameters<Awaited<ReturnType<typeof loadCloud>>["claim"]>) => cloud.current!.claim(...args),
   };
 }

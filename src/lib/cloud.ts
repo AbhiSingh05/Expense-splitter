@@ -8,6 +8,7 @@ import {
   type DocumentData,
 } from "firebase/firestore";
 import type { Change } from "./changes";
+import { entriesFor, paymentEntry, readHistory, type Entry, type Line } from "./history";
 import { groupObjections, isObjection, MAX_REASON, objectionId, printOf, type Objection, type ObjectionRecord } from "./objections";
 import { sortPayments } from "./claims";
 import { CONFIG, EMULATOR } from "./cloudConfig";
@@ -17,7 +18,7 @@ import type { Expense, Group, Member, Payment } from "./types";
 export interface Person { uid: string; name: string; email: string; photo: string | null }
 export type Sync = "synced" | "saving" | "offline";
 /** What the cloud knows about a group beyond its accounts. */
-export interface Info { owner: boolean; size: number; claimed: boolean; taken: string[]; invite: string | null; authors: Record<string, Author>; claims: Claim[]; objections: Record<string, Objection[]> }
+export interface Info { owner: boolean; size: number; claimed: boolean; taken: string[]; invite: string | null; authors: Record<string, Author>; claims: Claim[]; objections: Record<string, Objection[]>; history: Line[]; /** The published rules accept history for this group. */ logging: boolean }
 /** Someone says money was paid, but the person who should have it has not confirmed. It does not count yet. */
 export interface Claim { payment: Payment; by: string; mine: boolean; denied: boolean }
 /** Who added a record. "can" is whether the person signed in may change it. */
@@ -102,6 +103,8 @@ function read(id: string, d: DocumentData): { group: Group; info: Info } {
   payments = counted;
   const taken = Object.entries(people).filter(([u]) => u !== uid() && (d.uids as string[]).includes(u)).map(([, mid]) => mid);
   const objections = groupObjections(said, expenses, uid(), (author) => members.find((m) => m.id === people[author])?.name ?? "Someone who left");
+  const history = readHistory(d.log, uid(), (author) => members.find((m) => m.id === people[author])?.name ?? "Someone who left").filter((e) => e.kind !== "start");
+  const logging = Object.keys((d.log ?? {}) as object).length > 0;
   const mine = people[uid()];
   const claimed = !!mine && ids.has(mine);
   const authors = Object.fromEntries([...by].map(([rid, author]) => [rid, {
@@ -110,7 +113,7 @@ function read(id: string, d: DocumentData): { group: Group; info: Info } {
   }]));
   return {
     group: { id, name: String(d.name), me: claimed ? mine : (members.find((m) => !taken.includes(m.id)) ?? members[0]!).id, members, expenses, payments },
-    info: { owner: d.owner === uid(), size: (d.uids as string[]).length, claimed, taken, invite: (d.invite as string | null | undefined) ?? null, authors, claims, objections },
+    info: { owner: d.owner === uid(), size: (d.uids as string[]).length, claimed, taken, invite: (d.invite as string | null | undefined) ?? null, authors, claims, objections, history, logging },
   };
 }
 
@@ -125,24 +128,50 @@ function write(g: Group): DocumentData {
 
 /** The owner's app moves records from the first version under the owner's name, once. */
 const upgraded = new Set<string>();
-function upgrade(id: string, d: DocumentData) {
-  if (d.owner !== uid() || upgraded.has(id)) return;
+/** Returns true while there is something to move. */
+function upgrade(id: string, d: DocumentData): boolean {
   const fields = (["expenses", "payments"] as const).flatMap((list) => Object.entries((d[list] ?? {}) as Record<string, unknown>)
     .filter(([key, value]) => isOld(key, value, d.uids as string[]))
     .flatMap(([key, value]) => [new FieldPath(list, key), deleteField(), new FieldPath(list, uid(), key), value]));
+  if (!fields.length) return false;
+  if (d.owner !== uid() || upgraded.has(id)) return true;
   upgraded.add(id);
-  if (fields.length) void updateDoc(groupRef(id), fields[0] as FieldPath, fields[1], ...fields.slice(2)).catch(() => { /* tried again next time */ });
+  // The rules want a line of history with every move, once there is history.
+  const line: Entry = { at: Date.now(), kind: "start" };
+  if (Object.keys((d.log ?? {}) as object).length) fields.push(new FieldPath("log", uid(), `${line.at.toString(36)}moved`), JSON.stringify(line));
+  void updateDoc(groupRef(id), fields[0] as FieldPath, fields[1], ...fields.slice(2)).catch(() => { /* tried again next time */ });
+  return true;
 }
 
-export const claimPaid = (gid: string, p: Payment) => report(updateDoc(groupRef(gid), new FieldPath("payments", uid(), p.id), pack(p)));
-export const cancelClaim = (gid: string, id: string) => report(updateDoc(groupRef(gid), new FieldPath("payments", uid(), id), deleteField()));
+export const claimPaid = (gid: string, p: Payment, members: Member[]) =>
+  report(updateDoc(groupRef(gid), new FieldPath("payments", uid(), p.id), pack(p), ...logFields(gid, [paymentEntry(p.denied ? "deny" : "claim", p, members)])));
+export const cancelClaim = (gid: string, p: Payment, members: Member[]) =>
+  report(updateDoc(groupRef(gid), new FieldPath("payments", uid(), p.id), deleteField(), ...logFields(gid, [paymentEntry("cancel", p, members)])));
 
 export const object = (gid: string, e: Expense, reason: string) => {
   const record: ObjectionRecord = { id: objectionId(e.id), objection: { to: e.id, reason: reason.trim().slice(0, MAX_REASON), print: printOf(e) } };
-  return report(updateDoc(groupRef(gid), new FieldPath("expenses", uid(), record.id), JSON.stringify({ at: Date.now(), r: record })));
+  return report(updateDoc(groupRef(gid), new FieldPath("expenses", uid(), record.id), JSON.stringify({ at: Date.now(), r: record }),
+    ...logFields(gid, [{ at: Date.now(), kind: "object", id: e.id, about: e.title, was: [["Reason", "", record.objection.reason]] }])));
 };
-export const withdraw = (gid: string, expense: string) =>
-  report(updateDoc(groupRef(gid), new FieldPath("expenses", uid(), objectionId(expense)), deleteField()));
+export const withdraw = (gid: string, e: Expense) =>
+  report(updateDoc(groupRef(gid), new FieldPath("expenses", uid(), objectionId(e.id)), deleteField(), ...logFields(gid, [{ at: Date.now(), kind: "withdraw", id: e.id, about: e.title }])));
+
+/** Lines for the history, to go out in the same write as the change they describe. */
+let lineCount = 0;
+const logFields = (gid: string, entries: Entry[]): unknown[] => (info[gid]?.logging ? entries : [])
+  .flatMap((e) => [new FieldPath("log", uid(), `${e.at.toString(36)}${(lineCount++).toString(36)}${Math.random().toString(36).slice(2, 6)}`), JSON.stringify(e)]);
+
+/**
+ * Starts the history of a group with a first line. If the project still has older security rules this is
+ * refused, nothing else is affected, and it is tried again next time.
+ */
+const begun = new Set<string>();
+function beginHistory(id: string, d: DocumentData) {
+  if (begun.has(id) || Object.keys((d.log ?? {}) as object).length) return;
+  begun.add(id);
+  const line: Entry = { at: Date.now(), kind: "start" };
+  updateDoc(groupRef(id), new FieldPath("log", uid(), `${line.at.toString(36)}start`), JSON.stringify(line)).catch(() => { /* older rules */ });
+}
 
 let listener: Listener;
 let stop: (() => void) | null = null;
@@ -156,7 +185,7 @@ function listen() {
     const emit = () => {
       const all = snap.docs.filter((x) => Object.keys((x.data().members ?? {}) as object).length)
         .sort((a, b) => a.data().createdAt - b.data().createdAt).map((x) => read(x.id, x.data()));
-      if (!snap.metadata.fromCache && !snap.metadata.hasPendingWrites) snap.docs.forEach((x) => upgrade(x.id, x.data()));
+      if (!snap.metadata.fromCache && !snap.metadata.hasPendingWrites) snap.docs.forEach((x) => { if (!upgrade(x.id, x.data())) beginHistory(x.id, x.data()); });
       info = Object.fromEntries(all.map((x) => [x.group.id, x.info]));
       const waiting = snap.metadata.hasPendingWrites || snap.metadata.fromCache;
       listener.onGroups(all.map((x) => x.group), info, !navigator.onLine ? "offline" : waiting ? "saving" : "synced");
@@ -210,7 +239,7 @@ export async function leaveAccount(): Promise<boolean> {
 
 const report = (work: Promise<unknown>) => work.catch(() => listener.onError("That change was not accepted, so it was taken back."));
 
-export function push(changes: Change[], after: Group[]) {
+export function push(changes: Change[], before: Group[], after: Group[]) {
   for (const id of new Set(changes.map((c) => c.group))) {
     const mine = changes.filter((c) => c.group === id);
     const meta = mine.find((c) => c.kind === "group");
@@ -236,7 +265,7 @@ export function push(changes: Change[], after: Group[]) {
       });
     }
     const [first, ...rest] = fields;
-    if (first) void report(updateDoc(groupRef(id), first[0], first[1], ...rest.flat()));
+    if (first) void report(updateDoc(groupRef(id), first[0], first[1], ...rest.flat(), ...logFields(id, entriesFor(mine, before.find((g) => g.id === id), group))));
   }
 }
 
@@ -286,4 +315,5 @@ export async function join(token: string): Promise<string | null> {
 
 /** Says which person in the group is the one signed in. */
 export const claim = (gid: string, member: Member, isNew: boolean, order: number) =>
-  updateDoc(groupRef(gid), new FieldPath("people", uid()), member.id, ...(isNew ? [new FieldPath("members", member.id), packMember(member, order)] : []));
+  updateDoc(groupRef(gid), new FieldPath("people", uid()), member.id, ...(isNew ? [new FieldPath("members", member.id), packMember(member, order)] : []),
+    ...logFields(gid, [{ at: Date.now(), kind: "join" }]));

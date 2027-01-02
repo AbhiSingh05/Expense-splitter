@@ -354,6 +354,16 @@ label .hint { font-weight: 400 }
 .objecting { display: grid; gap: 16px } .objecting label { display: grid; gap: 5px; font-weight: 600 }
 .quick { display: flex; flex-wrap: wrap; gap: 8px } .quick button { background: var(--tint); font-weight: 500 } .quick [aria-pressed="true"] { background: var(--band); color: #fff }
 textarea { width: 100%; padding: 10px 12px; border: 1.5px solid light-dark(#b98a92, #8a5560); border-radius: 8px; background: var(--bg); color: inherit; font: inherit; font-weight: 400; resize: vertical }
+.see-history { display: inline-flex; align-items: center; gap: 7px; margin-right: auto; padding-inline: 12px; background: var(--tint); color: var(--link) }
+.see-history svg { width: 20px } .see-history em { font-style: normal; padding: 1px 8px; border-radius: 10px; background: #a8182b; color: #fff; font-size: 14px }
+.history { margin: 0; padding: 0; list-style: none }
+.history li { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 0 12px; padding: 10px 8px; margin-inline: -8px; border-radius: 10px }
+.history h3 { grid-column: 1 / -1; margin: 8px 0 10px; font-size: 16px; color: var(--soft) } .history li:first-child h3 { margin-top: 0 }
+.history .avatar { width: 34px; height: 34px; background: var(--tint) } .history p { line-height: 1.35; overflow-wrap: anywhere } .history small { font-size: 14px; color: var(--soft) }
+.history .was { font-size: 16px; margin-top: 3px } .history del { color: var(--soft) } .history ins { text-decoration: none; font-weight: 650 }
+.history .new { background: color-mix(in srgb, var(--gold) 26%, var(--bg)) } .history .k-delete p:first-child, .history .k-object p:first-child, .history .k-deny p:first-child { color: light-dark(#a8182b, #ff9ba6) }
+.history .more { display: block; text-align: center }
+.view-history h3 { font-size: 18px; margin-bottom: 8px }
 .found { padding: 14px 16px; border-radius: 10px; background: var(--tint); overflow-wrap: anywhere }
 .found > b { display: block; font-size: 24px; line-height: 1.2; font-stretch: 85% }
 .found small, .choices small { display: block; font-size: 15px; color: var(--soft); font-weight: 400 }

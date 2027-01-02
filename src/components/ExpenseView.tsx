@@ -2,20 +2,22 @@ import { useState } from "react";
 import { billShares } from "../lib/bill";
 import { sharesOf } from "../lib/ledger";
 import { formatMoney } from "../lib/money";
+import type { Line } from "../lib/history";
 import { MAX_REASON, REASONS, type Objection } from "../lib/objections";
 import type { Expense, Group } from "../lib/types";
 import { Avatar } from "./Avatar";
 import { CategoryIcon } from "./CategoryIcon";
 import { Dialog } from "./Dialog";
+import { HistoryList } from "./History";
 import { ObjectionList } from "./Objections";
 
 interface Props {
-  expense: Expense; group: Group; author: string; day: string; objections: Objection[];
+  expense: Expense; group: Group; author: string; day: string; objections: Objection[]; history: Line[];
   onObject: (reason: string) => void; onWithdraw: () => void; onClose: () => void;
 }
 
 /** An expense that someone else added: everything to check, nothing to change. */
-export function ExpenseView({ expense: e, group, author, day, objections, onObject, onWithdraw, onClose }: Props) {
+export function ExpenseView({ expense: e, group, author, day, objections, history, onObject, onWithdraw, onClose }: Props) {
   const [writing, setWriting] = useState(false);
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
@@ -63,6 +65,7 @@ export function ExpenseView({ expense: e, group, author, day, objections, onObje
           <li key={m.id}><Avatar members={group.members} id={m.id} /><span>{m.name}{m.id === group.me && m.name !== "You" ? " (you)" : ""}</span><b>{formatMoney(shares[m.id]!)}</b></li>
         ))}
       </ul>
+      {history.length > 0 && <section className="view-history"><h3>What happened to it</h3><HistoryList events={history} group={group} /></section>}
       </>}
     </Dialog>
   );

@@ -27,15 +27,15 @@ const Rangoli = () => (
   </svg>
 );
 
-interface Props { sample: boolean; status: string; onBackup: () => void; onAbout: () => void; onInstall: (() => void) | null }
+interface Props { synced: boolean; sample: boolean; status: string; onBackup: () => void; onAbout: () => void; onInstall: (() => void) | null }
 
-export function Footer({ sample, status, onBackup, onAbout, onInstall }: Props) {
+export function Footer({ synced, sample, status, onBackup, onAbout, onInstall }: Props) {
   const box = useSeen<HTMLElement>(true);
   return (
     <footer className="foot" ref={box}>
       <div>
-        <h2>Your account book stays with you</h2>
-        <p>Everything is saved in this browser only, and nothing is sent to a server. {status}</p>
+        <h2>{synced ? "One account book, on every phone" : "Your account book stays with you"}</h2>
+        <p>{synced ? "This group is saved in your account. Only the people who joined it can open it." : "Everything is saved in this browser only, and nothing is sent to a server."} {status}</p>
         {sample && <p>This group is sample data: edit it or delete it.</p>}
         <div className="actions">
           <button className="save-copy" onClick={onBackup}>Back up or restore</button>

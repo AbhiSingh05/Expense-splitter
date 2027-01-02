@@ -24,18 +24,23 @@ export function blankGroup(): GroupDraft {
 interface Props {
   draft: GroupDraft;
   group: Group | undefined;
+  /** People who joined with their own account. */
+  taken: string[];
+  /** Set when others share the group: what the delete button will do. */
+  ending: "delete" | "leave" | null;
   onChange: (d: GroupDraft) => void;
   onSave: (d: GroupDraft) => void;
   onDelete: () => void;
   onClose: () => void;
 }
 
-export function GroupDialog({ draft: d, group, onChange, onSave, onDelete, onClose }: Props) {
+export function GroupDialog({ draft: d, group, taken, ending, onChange, onSave, onDelete, onClose }: Props) {
   const [error, setError] = useState("");
+  const [sure, setSure] = useState(false);
   const set = (patch: Partial<GroupDraft>) => { setError(""); onChange({ ...d, ...patch }); };
   const [showUpi, setShowUpi] = useState(() => d.members.some((m) => m.upi));
   const rename = (id: string, patch: Partial<Member>) => set({ members: d.members.map((x) => (x.id === id ? { ...x, ...patch } : x)) });
-  const locked = (id: string) => id === d.me || (!!group && isUsed(group, id));
+  const locked = (id: string) => id === d.me || taken.includes(id) || (!!group && isUsed(group, id));
 
   const submit = () => {
     const members = d.members.map((m) => ({ ...m, name: m.name.trim(), upi: m.upi?.trim() || undefined })).filter((m) => m.name || locked(m.id));
@@ -52,7 +57,8 @@ export function GroupDialog({ draft: d, group, onChange, onSave, onDelete, onClo
   return (
     <Dialog title={d.id ? "Edit group" : "New group"} onClose={onClose} onSubmit={submit} footer={<>
       <p role="alert" className="error">{error}</p>
-      {d.id && <button type="button" className="quiet danger" onClick={onDelete}>Delete group</button>}
+      {d.id && <button type="button" className="quiet danger" onClick={() => (ending && !sure ? setSure(true) : onDelete())}>
+        {!ending ? "Delete group" : ending === "leave" ? (sure ? "Yes, leave it" : "Leave group") : sure ? "Yes, delete for everyone" : "Delete for everyone"}</button>}
       <button className="main">{d.id ? "Save changes" : "Create group"}</button>
     </>}>
       <label>Group name
@@ -67,7 +73,7 @@ export function GroupDialog({ draft: d, group, onChange, onSave, onDelete, onClo
             <input id={`member-${m.id}`} aria-label={`Person ${i + 1} name`} autoComplete="off" maxLength={24} placeholder="Name" value={m.name}
               onFocus={(e) => DEFAULT_NAME.test(m.name) && e.target.select()}
               onChange={(e) => rename(m.id, { name: e.target.value })} />
-            <label><input type="radio" name="me" checked={d.me === m.id} onChange={() => set({ me: m.id })} /> Me</label>
+            <label><input type="radio" name="me" disabled={taken.includes(m.id)} checked={d.me === m.id} onChange={() => set({ me: m.id })} /> Me</label>
             <button type="button" className="icon" disabled={locked(m.id)} aria-label={`Remove ${m.name || `person ${i + 1}`}`}
               title={locked(m.id) ? "People with records, and you, cannot be removed" : "Remove"}
               onClick={() => set({ members: d.members.filter((x) => x.id !== m.id) })}><Cross /></button>

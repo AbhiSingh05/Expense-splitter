@@ -1,0 +1,70 @@
+rules_version = '2';
+
+// A group is one document. Only the people listed in "uids" can read or change it.
+// Someone new gets in only with the token of an invite that a member made.
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+
+    function wellFormed(d) {
+      return d.keys().hasOnly(['v', 'name', 'members', 'expenses', 'payments', 'owner', 'uids', 'people', 'invite', 'joined', 'createdAt'])
+        && d.v == 1
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 80
+        && d.members is map && d.members.size() > 0 && d.members.size() <= 60
+        && d.expenses is map && d.payments is map && d.people is map
+        && d.uids is list && d.uids.size() > 0 && d.uids.size() <= 40
+        && d.owner is string && d.createdAt is number;
+    }
+
+    match /groups/{id} {
+      allow read: if signedIn() && me() in resource.data.uids;
+
+      allow create: if signedIn() && wellFormed(request.resource.data)
+        && request.resource.data.owner == me()
+        && request.resource.data.uids == [me()]
+        && request.resource.data.people.keys().hasOnly([me()]);
+
+      allow update: if signedIn() && wellFormed(request.resource.data)
+        && request.resource.data.owner == resource.data.owner
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (edits() || joins(id) || leaves());
+
+      allow delete: if signedIn() && resource.data.owner == me();
+
+      function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+      function changedPeople() { return request.resource.data.people.diff(resource.data.people).affectedKeys(); }
+
+      function edits() {
+        return me() in resource.data.uids
+          && request.resource.data.uids == resource.data.uids
+          && changedPeople().hasOnly([me()]);
+      }
+      function joins(id) {
+        return !(me() in resource.data.uids)
+          && changed().hasOnly(['uids', 'joined'])
+          && request.resource.data.uids == resource.data.uids.concat([me()])
+          && request.resource.data.joined is string
+          && get(/databases/$(db)/documents/invites/$(request.resource.data.joined)).data.gid == id;
+      }
+      function leaves() {
+        return me() in resource.data.uids && me() != resource.data.owner
+          && changed().hasOnly(['uids', 'people'])
+          && request.resource.data.uids == resource.data.uids.removeAll([me()])
+          && changedPeople().hasOnly([me()]);
+      }
+    }
+
+    // The document name is a long random token, so knowing it is the invitation. Invites cannot be listed.
+    match /invites/{token} {
+      allow get: if signedIn();
+      allow create: if signedIn() && token.size() >= 32
+        && request.resource.data.keys().hasOnly(['gid', 'name', 'by'])
+        && request.resource.data.by == me()
+        && request.resource.data.name is string && request.resource.data.name.size() <= 80
+        && me() in get(/databases/$(db)/documents/groups/$(request.resource.data.gid)).data.uids;
+      allow delete: if signedIn()
+        && me() in get(/databases/$(db)/documents/groups/$(resource.data.gid)).data.uids;
+    }
+  }
+}

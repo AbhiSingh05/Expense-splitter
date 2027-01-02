@@ -3,7 +3,8 @@
 **[Open the live app](https://expense-splitter-alpha-ten.vercel.app/)**
 
 A group expense splitter. Add shared expenses, see who owes whom, and settle up in few payments.
-Built with React, TypeScript and Vite. No backend: data stays in the browser's localStorage.
+Built with React, TypeScript, Vite and Firebase. It works without an account, with data in the browser. Signing in with Google
+syncs groups across devices and lets friends share them.
 
 ## Features
 - Several groups, each with its own people
@@ -40,11 +41,23 @@ npm run dev
   largest creditor (`settle` in `src/lib/ledger.ts`). For n people it needs at most n - 1 payments. Finding the
   true minimum is NP-hard, so this is a fast approximation.
 
+## Accounts and sync
+- **One document per group.** Each expense sits under its own key, so two people can add at the same time without a clash.
+- **Edits travel as small changes** (`src/lib/changes.ts`), not as copies of the whole group. Undo uses the same changes, so it
+  never removes what a friend added meanwhile.
+- **Offline first.** Firestore keeps a local copy and sends edits when the connection returns.
+- **Access is enforced on the server** by `firestore.rules`. Only members can read a group, and joining needs the token of an
+  invite that a member made and can turn off.
+- **Firebase loads only for people who sign in**, so everyone else downloads about a third of the code.
+
+To try it locally, run `npm run emulators` (needs Java) and `npm run dev:cloud`. To use a real project, put its web config in
+`src/lib/cloudConfig.ts` and publish `firestore.rules`. Until then, sign-in stays hidden.
+
 ## Limits
 UPI links only start a payment. The app cannot confirm it, so payments are marked as paid by hand. Some UPI apps refuse
 links opened from a website to a personal ID; scanning the QR code or copying the ID are the fallbacks.
 
-Data lives in one browser and is not shared between people or devices. Clearing browser data deletes it,
+Without an account, data lives in one browser. Clearing browser data deletes it,
 so download a backup now and then.
 
 ## Author

@@ -49,13 +49,16 @@ export function mergeBackup(state: State, backup: Backup): { state: State; added
 
 export const replaceWith = (backup: Backup): State => ({ groups: backup.groups, active: backup.groups[0]!.id });
 
-/** True on a new phone, where the only thing to lose is the sample data. */
-export function isUntouched(state: State): boolean {
-  const shape = (s: State) => s.groups.map((g) => ({
+/** A sample group that nobody has changed. Its dates depend on the day it was made, so they do not count. */
+export function isSample(group: Group): boolean {
+  const shape = (g: Group) => ({
     ...g, expenses: g.expenses.map((e) => ({ ...e, date: "" })), payments: g.payments.map((p) => ({ ...p, date: "" })),
-  }));
-  return !state.groups.length || same(shape(state), shape(sampleState()));
+  });
+  return sampleState().groups.some((g) => same(shape(g), shape(group)));
 }
+
+/** True on a new phone, where the only thing to lose is the sample data. */
+export const isUntouched = (state: State) => state.groups.every(isSample);
 
 /** Short fingerprint, to tell whether anything changed since the last backup. */
 export function fingerprint(state: State): string {

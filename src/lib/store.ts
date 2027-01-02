@@ -2,7 +2,7 @@ import { today } from "./draft";
 import { billShares } from "./bill";
 import { balancesOf, settle } from "./ledger";
 import { formatMoney } from "./money";
-import { CATEGORIES, SPLIT_MODES, type Category, type Expense, type Group, type State } from "./types";
+import { CATEGORIES, SPLIT_MODES, type Category, type Expense, type Group, type Payment, type State } from "./types";
 
 export const KEY = "hisaab.v1";
 
@@ -77,16 +77,23 @@ function billMatches({ bill, amount, split }: Expense, ids: Set<string>): boolea
 const addsUp = (e: Expense, ids: Set<string>) => e.mode === "items" ? billMatches(e, ids) : e.mode === "equal" || e.mode === "shares"
   || Object.values(e.split).reduce((a, b) => a + b, 0) === (e.mode === "exact" ? e.amount : 10000);
 
+export function isExpense(e: Expense, ids: Set<string>): boolean {
+  try {
+    return typeof e.id === "string" && typeof e.title === "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.date) && isAmount(e.amount)
+      && ids.has(e.paidBy) && CATEGORIES.includes(e.category) && SPLIT_MODES.includes(e.mode)
+      && Object.keys(e.split).length > 0 && Object.entries(e.split).every(([id, v]) => ids.has(id) && isAmount(v))
+      && addsUp(e, ids);
+  } catch { return false; }
+}
+
+export const isPayment = (p: Payment, ids: Set<string>): boolean => typeof p.id === "string" && ids.has(p.from) && ids.has(p.to)
+  && isAmount(p.amount) && typeof p.date === "string" && (p.ref === undefined || typeof p.ref === "string");
+
 function isGroup(g: Group): boolean {
   const ids = new Set(g.members.map((m) => m.id));
   return typeof g.id === "string" && typeof g.name === "string" && ids.has(g.me)
     && g.members.every((m) => typeof m.id === "string" && typeof m.name === "string" && (m.upi === undefined || typeof m.upi === "string"))
-    && g.expenses.every((e) => typeof e.title === "string" && typeof e.date === "string" && isAmount(e.amount)
-      && ids.has(e.paidBy) && CATEGORIES.includes(e.category) && SPLIT_MODES.includes(e.mode)
-      && Object.entries(e.split).length > 0 && Object.entries(e.split).every(([id, v]) => ids.has(id) && isAmount(v))
-      && addsUp(e, ids))
-    && g.payments.every((p) => ids.has(p.from) && ids.has(p.to) && isAmount(p.amount) && typeof p.date === "string"
-      && (p.ref === undefined || typeof p.ref === "string"));
+    && g.expenses.every((e) => isExpense(e, ids)) && g.payments.every((p) => isPayment(p, ids));
 }
 
 /** Saved text back to state. Null if it is missing or damaged. */

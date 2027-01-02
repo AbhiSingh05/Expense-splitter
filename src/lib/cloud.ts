@@ -1,0 +1,233 @@
+import { initializeApp } from "firebase/app";
+import {
+  connectAuthEmulator, getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWithPopup, signOut, type User,
+} from "firebase/auth";
+import {
+  arrayRemove, arrayUnion, collection, connectFirestoreEmulator, deleteDoc, deleteField, doc, FieldPath, getDoc, initializeFirestore,
+  onSnapshot, persistentLocalCache, persistentMultipleTabManager, query, setDoc, updateDoc, waitForPendingWrites, where, writeBatch,
+  type DocumentData,
+} from "firebase/firestore";
+import type { Change } from "./changes";
+import { CONFIG, EMULATOR } from "./cloudConfig";
+import { isExpense, isPayment } from "./store";
+import type { Expense, Group, Member, Payment } from "./types";
+
+export interface Person { uid: string; name: string; email: string; photo: string | null }
+export type Sync = "synced" | "saving" | "offline";
+/** What the cloud knows about a group beyond its accounts. */
+export interface Info { owner: boolean; size: number; claimed: boolean; taken: string[]; invite: string | null }
+
+export interface Listener {
+  onUser: (person: Person | null) => void;
+  onGroups: (groups: Group[], info: Record<string, Info>, sync: Sync) => void;
+  onError: (text: string) => void;
+}
+
+const app = initializeApp(CONFIG!);
+const auth = getAuth(app);
+const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+if (EMULATOR) {
+  connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
+  connectFirestoreEmulator(db, "127.0.0.1", 8080);
+}
+
+const groupRef = (id: string) => doc(db, "groups", id);
+const uid = () => auth.currentUser!.uid;
+const personOf = (u: User): Person => ({ uid: u.uid, name: u.displayName || u.email || "You", email: u.email ?? "", photo: u.photoURL });
+
+/** When each record was made. It sets their order, and an edit or an Undo must not change it. */
+const madeAt = new Map<string, number>();
+let clock = 0;
+const stampOf = (id: string) => {
+  if (!madeAt.has(id)) madeAt.set(id, (clock = Math.max(clock + 1, Date.now())));
+  return madeAt.get(id)!;
+};
+/**
+ * A record is stored as text under its own key in the group's document. Two people can then add at the
+ * same moment without a clash, and each record costs two index entries instead of dozens.
+ */
+const pack = (r: Expense | Payment) => JSON.stringify({ at: stampOf(r.id), r });
+const packMember = (m: Member, order: number) => ({ name: m.name, order, ...(m.upi && { upi: m.upi }) });
+
+function unpack<T extends { id: string }>(map: unknown): T[] {
+  const rows: { at: number; r: T }[] = [];
+  for (const [id, text] of Object.entries((map ?? {}) as Record<string, unknown>)) {
+    try {
+      const row = JSON.parse(text as string) as { at: number; r: T };
+      if (row.r.id !== id || !Number.isFinite(row.at)) continue;
+      madeAt.set(id, row.at);
+      rows.push(row);
+    } catch { /* skip a record that is not ours */ }
+  }
+  return rows.sort((a, b) => a.at - b.at || a.r.id.localeCompare(b.r.id)).map((x) => x.r);
+}
+
+function read(id: string, d: DocumentData): { group: Group; info: Info } {
+  const members: Member[] = Object.entries((d.members ?? {}) as Record<string, { name?: unknown; order?: unknown; upi?: unknown }>)
+    .sort(([a, x], [b, y]) => Number(x.order) - Number(y.order) || a.localeCompare(b))
+    .map(([mid, m]) => ({ id: mid, name: String(m.name ?? "?"), ...(typeof m.upi === "string" && { upi: m.upi }) }));
+  let expenses = unpack<Expense>(d.expenses), payments = unpack<Payment>(d.payments);
+  // A person can be removed on one phone while another phone, offline, adds an expense with them.
+  const used = [...expenses.flatMap((e) => [e.paidBy, ...Object.keys(e.split ?? {}), ...(e.bill?.items ?? []).flatMap((x) => x.who)]), ...payments.flatMap((p) => [p.from, p.to])];
+  for (const mid of new Set(used)) if (typeof mid === "string" && !members.some((m) => m.id === mid)) members.push({ id: mid, name: "Removed person" });
+  const ids = new Set(members.map((m) => m.id));
+  expenses = expenses.filter((e) => isExpense(e, ids));
+  payments = payments.filter((p) => isPayment(p, ids));
+  const people = (d.people ?? {}) as Record<string, string>;
+  const taken = Object.entries(people).filter(([u]) => u !== uid() && (d.uids as string[]).includes(u)).map(([, mid]) => mid);
+  const mine = people[uid()];
+  const claimed = !!mine && ids.has(mine);
+  return {
+    group: { id, name: String(d.name), me: claimed ? mine : (members.find((m) => !taken.includes(m.id)) ?? members[0]!).id, members, expenses, payments },
+    info: { owner: d.owner === uid(), size: (d.uids as string[]).length, claimed, taken, invite: (d.invite as string | null | undefined) ?? null },
+  };
+}
+
+function write(g: Group): DocumentData {
+  return {
+    v: 1, name: g.name, owner: uid(), uids: [uid()], people: { [uid()]: g.me }, invite: null, createdAt: stampOf(g.id),
+    members: Object.fromEntries(g.members.map((m, i) => [m.id, packMember(m, i)])),
+    expenses: Object.fromEntries(g.expenses.map((e) => [e.id, pack(e)])),
+    payments: Object.fromEntries(g.payments.map((p) => [p.id, pack(p)])),
+  };
+}
+
+let listener: Listener;
+let stop: (() => void) | null = null;
+let info: Record<string, Info> = {};
+
+function listen() {
+  let late: ReturnType<typeof setTimeout> | undefined;
+  const q = query(collection(db, "groups"), where("uids", "array-contains", uid()));
+  const off = onSnapshot(q, { includeMetadataChanges: true }, (snap) => {
+    clearTimeout(late);
+    const emit = () => {
+      const all = snap.docs.filter((x) => Object.keys((x.data().members ?? {}) as object).length)
+        .sort((a, b) => a.data().createdAt - b.data().createdAt).map((x) => read(x.id, x.data()));
+      info = Object.fromEntries(all.map((x) => [x.group.id, x.info]));
+      const waiting = snap.metadata.hasPendingWrites || snap.metadata.fromCache;
+      listener.onGroups(all.map((x) => x.group), info, !navigator.onLine ? "offline" : waiting ? "saving" : "synced");
+    };
+    // An empty cache says nothing yet. Give the server a moment before showing "no groups".
+    if (snap.metadata.fromCache && snap.empty && navigator.onLine) late = setTimeout(emit, 5000);
+    else emit();
+  }, () => listener.onError("Your groups could not be loaded. Check your internet and open Hisaab again."));
+  stop = () => { clearTimeout(late); off(); stop = null; };
+}
+
+let started = false;
+export function start(l: Listener) {
+  listener = l;
+  if (started) return;
+  started = true;
+  onAuthStateChanged(auth, (u) => {
+    stop?.();
+    listener.onUser(u && personOf(u));
+    if (u) listen();
+  });
+}
+
+/** Returns a message to show, or null if it worked or the person changed their mind. */
+export async function signIn(): Promise<string | null> {
+  try {
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account" });
+    const test = EMULATOR && (window as { testAccount?: string }).testAccount;
+    if (test) await signInWithCredential(auth, GoogleAuthProvider.credential(test));
+    else await signInWithPopup(auth, provider);
+    return null;
+  } catch (e) {
+    const code = (e as { code?: string }).code;
+    if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request" || code === "auth/user-cancelled") return null;
+    if (code === "auth/popup-blocked") return "Your browser blocked the Google window. Allow pop-ups for this site and try again.";
+    if (code === "auth/network-request-failed") return "No internet connection. Try again when you are online.";
+    if (code === "auth/operation-not-supported-in-this-environment") return "Google sign-in does not work in this app's browser. Open Hisaab in Chrome or Safari.";
+    return `Google sign-in did not work${code ? ` (${code.replace("auth/", "")})` : ""}. Try again.`;
+  }
+}
+
+/** False if some changes have not reached the server, because signing out would strand them on this device. */
+export async function leaveAccount(): Promise<boolean> {
+  const sent = await Promise.race([waitForPendingWrites(db).then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 4000))]);
+  if (!sent) return false;
+  stop?.();
+  await signOut(auth);
+  return true;
+}
+
+const report = (work: Promise<unknown>) => work.catch(() => listener.onError("That change was not accepted, so it was taken back."));
+
+export function push(changes: Change[], after: Group[]) {
+  for (const id of new Set(changes.map((c) => c.group))) {
+    const mine = changes.filter((c) => c.group === id);
+    const meta = mine.find((c) => c.kind === "group");
+    const group = after.find((g) => g.id === id);
+    if (meta && !meta.after) { void report(removeGroup(id)); continue; }
+    if (!group) continue;
+    if (meta && !meta.before) { void report(setDoc(groupRef(id), write(group))); continue; }
+    const fields: [FieldPath, unknown][] = [];
+    for (const c of mine) {
+      if (c.kind !== "group") {
+        fields.push([new FieldPath(c.kind === "expense" ? "expenses" : "payments", c.id), c.after ? pack(c.after) : deleteField()]);
+        continue;
+      }
+      const a = c.before!, b = c.after!;
+      if (a.name !== b.name) fields.push([new FieldPath("name"), b.name]);
+      if (a.me !== b.me) fields.push([new FieldPath("people", uid()), b.me]);
+      for (const m of a.members) if (!b.members.some((x) => x.id === m.id)) fields.push([new FieldPath("members", m.id), deleteField()]);
+      b.members.forEach((m, i) => {
+        if (JSON.stringify(m) !== JSON.stringify(a.members.find((x) => x.id === m.id))) fields.push([new FieldPath("members", m.id), packMember(m, i)]);
+      });
+    }
+    const [first, ...rest] = fields;
+    if (first) void report(updateDoc(groupRef(id), first[0], first[1], ...rest.flat()));
+  }
+}
+
+/** The owner deletes the group for everyone. Anyone else only leaves it. */
+async function removeGroup(id: string) {
+  const known = info[id];
+  if (known && !known.owner) return updateDoc(groupRef(id), new FieldPath("uids"), arrayRemove(uid()), new FieldPath("people", uid()), deleteField());
+  if (known?.invite) await deleteDoc(doc(db, "invites", known.invite));
+  return deleteDoc(groupRef(id));
+}
+
+/** Copies groups made before signing in to the account. Resolves once the server has them. */
+export async function moveIn(groups: Group[]) {
+  const batch = writeBatch(db);
+  groups.forEach((g) => batch.set(groupRef(g.id), write(g)));
+  await batch.commit();
+}
+
+export async function makeInvite(group: Group): Promise<string> {
+  const known = info[group.id]?.invite;
+  if (known) return known;
+  const token = Array.from(crypto.getRandomValues(new Uint8Array(20)), (b) => b.toString(16).padStart(2, "0")).join("");
+  const batch = writeBatch(db);
+  batch.set(doc(db, "invites", token), { gid: group.id, name: group.name, by: uid() });
+  batch.update(groupRef(group.id), { invite: token });
+  await batch.commit();
+  return token;
+}
+
+export async function stopInvite(group: Group) {
+  const token = info[group.id]?.invite;
+  if (!token) return;
+  const batch = writeBatch(db);
+  batch.delete(doc(db, "invites", token));
+  batch.update(groupRef(group.id), { invite: null });
+  await batch.commit();
+}
+
+/** Returns the id of the group, or null if the invite is no longer valid. */
+export async function join(token: string): Promise<string | null> {
+  const invite = await getDoc(doc(db, "invites", token));
+  const gid = invite.data()?.gid as string | undefined;
+  if (!gid) return null;
+  if (!info[gid]) await updateDoc(groupRef(gid), { uids: arrayUnion(uid()), joined: token });
+  return gid;
+}
+
+/** Says which person in the group is the one signed in. */
+export const claim = (gid: string, member: Member, isNew: boolean, order: number) =>
+  updateDoc(groupRef(gid), new FieldPath("people", uid()), member.id, ...(isNew ? [new FieldPath("members", member.id), packMember(member, order)] : []));

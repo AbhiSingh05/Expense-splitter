@@ -56,6 +56,12 @@ nav { display: flex; align-items: center; gap: 20px; padding-block: 10px }
 .tabs .new svg { width: 20px; stroke-width: 2.4; transition: transform .4s var(--spring) }
 .tabs .new:hover { background: var(--gold); color: #2b0b11 } .tabs .new:hover svg { transform: rotate(90deg) }
 
+.me { position: relative; flex: none; margin-left: auto; min-width: 44px; padding: 0 16px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: #fff; color: #8a1022; border-radius: 10px }
+.me svg { width: 21px }
+.me:has(img, .letter) { padding: 0; width: 44px; border-radius: 50%; background: none }
+.me img, .letter { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; object-fit: cover; background: var(--gold); color: #2b0b11; font-size: 20px; font-weight: 800; box-shadow: 0 0 0 2px #fff }
+.me i { position: absolute; right: -2px; bottom: -1px; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--band); background: #4cc27e }
+.me i.saving { background: var(--gold); animation: pulse 1s ease-in-out infinite alternate } .me i.offline { background: #cfa3a8 }
 .hero { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(24px, 5vw, 72px); align-items: center; padding-block: clamp(20px, 3.5vw, 48px) clamp(28px, 4vw, 56px) }
 .hero h1 { font-size: clamp(30px, 4vw, 44px); line-height: 1.05; font-weight: 700 }
 .hero p { margin-top: 8px }
@@ -298,9 +304,24 @@ input[readonly] { cursor: default }
 .facts div { padding: 12px 16px; background: var(--tint) }
 .facts div:first-child { border-radius: 10px 10px 0 0 } .facts div:last-child { border-radius: 0 0 10px 10px }
 .facts dt { font-weight: 700 } .facts dd { margin: 0; color: var(--soft); line-height: 1.35 }
+dialog footer:has(> .error:empty:only-child) { display: none }
 dialog footer a { display: inline-flex; align-items: center; justify-content: center; min-height: 50px; padding: 6px 18px; border-radius: 8px; font-weight: 700; text-decoration: none }
 dialog footer a.main { flex: 1 0 auto }
 dialog footer a.quiet { color: var(--link); flex: 1 0 auto }
+.google { min-height: 54px; display: flex; align-items: center; justify-content: center; gap: 12px; background: #fff; color: #1f1f1f; border: 1.5px solid #747775; font-size: 18px }
+.google:hover:not(:disabled) { background: #f4f6fb }
+.google svg { width: 22px; stroke: none }
+.gains { padding-left: 22px; list-style: disc; display: grid; gap: 4px }
+.gains ::marker { color: var(--link) }
+.account { display: flex; align-items: center; gap: 16px }
+.account img, .account .letter { width: 64px; height: 64px; border-radius: 50%; font-size: 30px; flex: none }
+.account b { display: block; font-size: 24px; line-height: 1.2; overflow-wrap: anywhere } .account p span { color: var(--soft); overflow-wrap: anywhere }
+.sync { padding: 12px 16px; border-radius: 10px; background: var(--tint); font-weight: 600 }
+.sync::before { content: ""; display: inline-block; width: 11px; height: 11px; margin-right: 10px; border-radius: 50%; background: #2f8f54 }
+.sync.saving::before { background: var(--gold) } .sync.offline::before { background: var(--soft) }
+.who-list { display: grid; gap: 4px }
+.who-list label { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 4px 14px; border-radius: 10px; cursor: pointer; font-weight: 600 }
+.who-list label:has(:checked) { background: var(--tint); box-shadow: inset 0 0 0 2px var(--link) }
 .found { padding: 14px 16px; border-radius: 10px; background: var(--tint); overflow-wrap: anywhere }
 .found > b { display: block; font-size: 24px; line-height: 1.2; font-stretch: 85% }
 .found small, .choices small { display: block; font-size: 15px; color: var(--soft); font-weight: 400 }
@@ -362,6 +383,7 @@ dialog.closing::backdrop { opacity: 0; transition: opacity .2s }
 @keyframes settle-in { from { opacity: .25; transform: translateY(18px) } }
 @keyframes bloom { from { transform: scale(.3) rotate(-120deg) } }
 @keyframes write { from { stroke-dashoffset: 90 } }
+@keyframes pulse { to { opacity: .35 } }
 @keyframes fade { from { opacity: 0 } }
 @keyframes rise { from { opacity: 0; transform: translateY(40px) } }
 @keyframes sink { to { opacity: 0; transform: translateY(40px) } }
@@ -398,7 +420,9 @@ dialog.closing::backdrop { opacity: 0; transition: opacity .2s }
   .band nav { justify-content: space-between }
   .logo { font-size: 25px; gap: 7px } .logo svg { width: 40px; height: 40px }
   .band nav { gap: 12px }
-  .switch { display: flex; align-items: center; gap: 6px; background: #fff; color: #8a1022 }
+  .me:not(:has(img, .letter)) { padding: 0; width: 44px } .me span:not(.letter) { display: none }
+  .hero .invite { position: absolute; top: 52px; right: 0 }
+  .switch { flex: 0 1 auto; margin-left: auto; display: flex; align-items: center; gap: 6px; background: #fff; color: #8a1022 }
   .switch span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
   .switch svg { width: 20px; flex: none }
   .bottom { position: fixed; z-index: 4; inset: auto 0 0; height: var(--bar); padding: 0 6px env(safe-area-inset-bottom, 0px); gap: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--bg); border-top: 1px solid var(--line) }
@@ -438,4 +462,5 @@ dialog.closing::backdrop { opacity: 0; transition: opacity .2s }
 }
 @media print { .arc { stroke-dashoffset: 0 } .days i, .rangoli > g { transform: none; opacity: 1 } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::backdrop { transition: none !important; animation: none !important } }
+@media (max-width: 429px) { nav:has(.me) .logo span { display: none } }
 @media (max-width: 379px) { .segments span { font-size: 14px; font-stretch: 75% } .balances .avatar { display: none } .transfers .avatar { display: none } .donut { grid-template-columns: minmax(0, 1fr) } }

@@ -5,7 +5,7 @@ import { Marigold } from "./Logo";
 const FACTS = [
   ["Exact to the paisa", "Money is kept in whole paise, so shares always add up to the bill."],
   ["Few payments", "A group of n people settles in at most n − 1 payments."],
-  ["Works offline", "It installs like an app and keeps your data in your own browser."],
+  ["Works offline", "It installs like an app and opens without internet."],
 ] as const;
 
 export function AboutDialog({ onClose }: { onClose: () => void }) {

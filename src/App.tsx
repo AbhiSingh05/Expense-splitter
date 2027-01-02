@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { AccountDialog, SYNC } from "./components/AccountDialog";
 import { AboutDialog } from "./components/AboutDialog";
 import { Avatar } from "./components/Avatar";
 import { BackupDialog } from "./components/BackupDialog";
@@ -9,6 +10,7 @@ import { ExpenseDialog } from "./components/ExpenseDialog";
 import { blankGroup, GroupDialog, type GroupDraft } from "./components/GroupDialog";
 import { Footer } from "./components/Footer";
 import { GroupsSheet } from "./components/GroupsSheet";
+import { InviteDialog } from "./components/InviteDialog";
 import { Logo } from "./components/Logo";
 import { PaymentDialog, type PaymentDraft } from "./components/PaymentDialog";
 import { ShareDialog } from "./components/ShareDialog";
@@ -16,6 +18,9 @@ import { Spending } from "./components/Spending";
 import { SwipeRow } from "./components/SwipeRow";
 import { Petals, Toran } from "./components/Toran";
 import { UpiDialog, type UpiDraft } from "./components/UpiDialog";
+import { WhoDialog } from "./components/WhoDialog";
+import { apply, diff, invert, type Change } from "./lib/changes";
+import { firstName, useCloud, wasSignedIn } from "./lib/useCloud";
 import { isUpiId } from "./lib/upi";
 import { blankDraft, draftFrom, newId, today, type ExpenseDraft } from "./lib/draft";
 import { balancesOf, settle, sharesOf } from "./lib/ledger";
@@ -33,7 +38,10 @@ type Open =
   | { kind: "payment"; draft: PaymentDraft }
   | { kind: "upi"; draft: UpiDraft }
   | { kind: "share" }
-  | { kind: "about" };
+  | { kind: "about" }
+  | { kind: "account" }
+  | { kind: "invite" }
+  | { kind: "who" };
 /** Chrome's install prompt, which TypeScript does not know about. */
 type InstallEvent = Event & { prompt: () => Promise<unknown> };
 
@@ -49,13 +57,19 @@ const dayParts = (iso: string) => {
   return `${date.toLocaleDateString("en-IN", { weekday: "short" })}, ${date.toLocaleDateString("en-IN", { month: "short" })}`;
 };
 
+const ACTIVE = "hisaab.active";
+const lastGroup = () => { try { return localStorage.getItem(ACTIVE) ?? ""; } catch { return ""; } };
+
+/** What to put back, and the group that was open at the time. */
+interface Undo { changes: Change[]; active: string }
+
 export default function App() {
-  const [state, setState] = useState<State>(load);
+  const [state, setState] = useState<State>(() => (wasSignedIn() ? { groups: [], active: lastGroup() } : load()));
   const [open, setOpen] = useState<Open | null>(null);
   const [query, setQuery] = useState("");
   const [view, setView] = useState<View>("balances");
   const [install, setInstall] = useState<InstallEvent | null>(null);
-  const [toast, setToast] = useState<{ text: string; undo?: State } | null>(null);
+  const [toast, setToast] = useState<{ text: string; undo?: Undo } | null>(null);
   const [stored, setStored] = useState(true);
   const [petals, setPetals] = useState(0);
   useEffect(() => {
@@ -64,15 +78,34 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [petals]);
 
-  useEffect(() => { setStored(save(state)); }, [state]);
+  const cloud = useCloud({
+    onGroups: (groups) => setState((now) => ({ ...now, groups })),
+    onSwitch: (signedIn) => {
+      setToast(null);
+      setQuery("");
+      setOpen(null);
+      setState(signedIn ? { groups: [], active: lastGroup() } : load());
+    },
+    onJoined: (active) => { setState((now) => ({ ...now, active })); setView("balances"); setOpen({ kind: "who" }); },
+    onMessage: (text) => setToast({ text }),
+  });
+  const mode = cloud.mode;
+  useEffect(() => { if (cloud.invite && mode === "local") setOpen({ kind: "account" }); }, [cloud.invite, mode]);
+
   useEffect(() => {
+    if (mode === "local") return setStored(save(state));
+    setStored(true);
+    try { if (state.active) localStorage.setItem(ACTIVE, state.active); } catch { /* only a convenience */ }
+  }, [state, mode]);
+  useEffect(() => {
+    if (mode !== "local") return;
     const sync = (e: StorageEvent) => {
       const next = e.key === KEY ? parseState(e.newValue) : null;
       if (next) setState((now) => ({ ...next, active: now.active }));
     };
     addEventListener("storage", sync);
     return () => removeEventListener("storage", sync);
-  }, []);
+  }, [mode]);
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(null), 7000);
@@ -90,10 +123,32 @@ export default function App() {
 
   const group = state.groups.find((g) => g.id === state.active) ?? state.groups[0];
 
-  /** Every change goes through here. Undo puts back the state from just before it. */
+  const about = group && cloud.info[group.id];
+  const shared = mode === "cloud" && (about?.size ?? 1) > 1;
+
+  // A friend deleted this group while a form for it was open.
+  const showing = useRef(group?.id);
+  useEffect(() => {
+    if (showing.current !== group?.id) setOpen((o) => (o && ["expense", "payment", "upi", "share", "invite"].includes(o.kind) ? null : o));
+    showing.current = group?.id;
+  }, [group?.id]);
+
+  /** Every change to the accounts goes through here, and on to the other devices. Returns what Undo needs. */
+  const mutate = (next: State): Undo => {
+    const changes = diff(state.groups, next.groups);
+    setState((now) => ({ active: next.active, groups: apply(now.groups, changes) }));
+    cloud.push(changes, next.groups);
+    return { changes, active: state.active };
+  };
+  const undo = ({ changes, active }: Undo) => {
+    const back = invert(changes);
+    const groups = apply(state.groups, back);
+    setState((now) => ({ ...now, groups: apply(now.groups, back), active: groups.some((g) => g.id === active) ? active : groups[0]?.id ?? "" }));
+    cloud.push(back, groups);
+    setToast(null);
+  };
   const commit = (next: State, text: string) => {
-    setToast({ text, undo: state });
-    setState(next);
+    setToast({ text, undo: mutate(next) });
     setOpen(null);
   };
   const edit = (change: (g: Group) => Group, text: string) =>
@@ -105,16 +160,15 @@ export default function App() {
     edit(() => paid, "Payment recorded");
   };
   /** UPI payments are saved at once, while the dialog shows a receipt. Undo and petals wait until it closes. */
-  const beforeUpi = useRef<State | null>(null);
+  const fromUpi = useRef<Undo | undefined>(undefined);
   const recordUpi = (p: Payment) => {
-    beforeUpi.current = state;
     setToast(null);
-    setState({ ...state, groups: state.groups.map((g) => (g.id === group!.id ? { ...g, payments: [...g.payments, p] } : g)) });
+    fromUpi.current = mutate({ ...state, groups: state.groups.map((g) => (g.id === group!.id ? { ...g, payments: [...g.payments, p] } : g)) });
   };
   const closeUpi = (recorded: boolean) => {
     setOpen(null);
     if (!recorded) return;
-    setToast({ text: "Payment recorded", undo: beforeUpi.current! });
+    setToast({ text: "Payment recorded", undo: fromUpi.current });
     if (!settle(balancesOf(group!)).length) setPetals((n) => n + 1);
   };
   /** Saved while typing, because opening a UPI app can close this page. */
@@ -122,7 +176,7 @@ export default function App() {
     const old = group!.members.find((m) => m.id === id)?.upi ?? "";
     if (upi === old || (upi && !isUpiId(upi))) return;
     setToast(null); // an older Undo would bring the old ID back
-    setState({
+    mutate({
       ...state,
       groups: state.groups.map((g) => (g.id !== group!.id ? g
         : { ...g, members: g.members.map((m) => (m.id === id ? { ...m, upi: upi || undefined } : m)) })),
@@ -144,6 +198,11 @@ export default function App() {
   const print = useMemo(() => fingerprint(state), [state]);
   const backupDay = mark && dateLabel(today(new Date(mark.at)));
   const backupStatus = !mark ? "Not backed up yet." : mark.print === print ? `Backed up on ${backupDay}.` : `Changed since the backup on ${backupDay}.`;
+  const openNewGroup = () => {
+    const draft = blankGroup();
+    if (cloud.person) draft.members[0]!.name = firstName(cloud.person);
+    setOpen({ kind: "group", draft });
+  };
   const openBackup = () => setOpen({ kind: "backup" });
 
   const pick = (active: string) => { setState({ ...state, active }); setQuery(""); setToast(null); setOpen(null); };
@@ -155,15 +214,21 @@ export default function App() {
         <nav aria-label="Groups">
           <Logo />
           <Tabs groups={state.groups} active={group?.id}
-            onPick={pick} onNew={() => setOpen({ kind: "group", draft: blankGroup() })} />
+            onPick={pick} onNew={openNewGroup} />
           {group && <button className="switch" aria-haspopup="dialog" onClick={() => setOpen({ kind: "groups" })}>
             <span>{group.name}</span><svg viewBox="0 0 24 24" role="img" aria-label="Change group"><path d="M6 9l6 6 6-6" /></svg></button>}
+          {cloud.available && <button className="me" aria-label={cloud.person ? `Your account. ${SYNC[cloud.sync]}` : undefined} onClick={() => setOpen({ kind: "account" })}>
+            {cloud.person ? <>{cloud.person.photo ? <img src={cloud.person.photo} alt="" width="40" height="40" referrerPolicy="no-referrer" /> : <span className="letter">{cloud.person.name[0]!.toUpperCase()}</span>}<i className={cloud.sync} /></>
+              : mode === "opening" ? <span className="letter">…</span>
+              : <><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.500 20.500c.8-4 3.700-6 7.500-6s6.700 2 7.500 6" /></svg><span>Sign in</span></>}
+          </button>}
         </nav>
         <Toran />
         {group ? <Hero group={group} onEdit={() => setOpen({ kind: "group", draft: { id: group.id, name: group.name, me: group.me, members: group.members } })}
-          onAdd={addExpense} />
+          onAdd={addExpense} onInvite={cloud.available ? () => setOpen({ kind: mode === "cloud" ? "invite" : "account" }) : null} />
+          : mode === "opening" ? <header className="hero empty"><div role="status"><h1>Opening your groups…</h1><p>Getting the latest from your account.</p></div></header>
           : <header className="hero empty"><div><h1>Start a shared account</h1><p>Make a group for a trip, a flat or a dinner.</p>
-            <button className="add" onClick={() => setOpen({ kind: "group", draft: blankGroup() })}>New group</button>
+            <button className="add" onClick={openNewGroup}>New group</button>
             <button className="line" onClick={openBackup}>Restore a backup</button></div></header>}
       </div>
 
@@ -178,17 +243,17 @@ export default function App() {
             onRemovePayment={(id) => edit((g) => ({ ...g, payments: g.payments.filter((p) => p.id !== id) }), "Payment deleted")} />
         </main>
       )}
-      {group && <Footer sample={["goa", "flat"].includes(group.id)} status={backupStatus} onBackup={openBackup} onAbout={() => setOpen({ kind: "about" })}
+      {group && <Footer synced={mode === "cloud"} sample={["goa", "flat"].includes(group.id)} status={backupStatus} onBackup={openBackup} onAbout={() => setOpen({ kind: "about" })}
         onInstall={install && (() => { void install.prompt(); setInstall(null); })} />}
 
       {group && <BottomNav view={view} due={settle(balancesOf(group)).length} onView={setView} onAdd={addExpense} />}
 
       {open?.kind === "groups" && (
         <GroupsSheet groups={state.groups} active={group?.id} onClose={() => setOpen(null)} onPick={pick}
-          onBackup={openBackup} onNew={() => setOpen({ kind: "group", draft: blankGroup() })} />
+          onBackup={openBackup} onNew={openNewGroup} />
       )}
       {open?.kind === "backup" && (
-        <BackupDialog state={state} status={backupStatus} onClose={() => setOpen(null)}
+        <BackupDialog state={state} synced={mode === "cloud"} status={backupStatus} onClose={() => setOpen(null)}
           onSaved={() => { const next = { at: new Date().toISOString(), print }; saveMark(next); setMark(next); }}
           onRestore={(next, text) => { setQuery(""); setView("balances"); commit(next, text); }} />
       )}
@@ -202,11 +267,16 @@ export default function App() {
           onDelete={(id) => edit((g) => ({ ...g, expenses: g.expenses.filter((e) => e.id !== id) }), "Expense deleted")} />
       )}
       {open?.kind === "group" && (
-        <GroupDialog draft={open.draft} group={open.draft.id ? group : undefined} onClose={() => setOpen(null)}
+        <GroupDialog draft={open.draft} group={open.draft.id ? group : undefined} taken={about?.taken ?? []}
+          ending={!shared ? null : about!.owner ? "delete" : "leave"} onClose={() => setOpen(null)}
           onChange={(draft) => setOpen({ kind: "group", draft })} onSave={saveGroup}
           onDelete={() => {
             const groups = state.groups.filter((g) => g !== group);
-            commit({ groups, active: groups[0]?.id ?? "" }, `${group!.name} deleted`);
+            const next = { groups, active: groups[0]?.id ?? "" };
+            if (!shared) return commit(next, `${group!.name} deleted`);
+            mutate(next); // others are in this group, so it cannot simply be put back
+            setOpen(null);
+            setToast({ text: about!.owner ? `${group!.name} deleted for everyone` : `You left ${group!.name}` });
           }} />
       )}
       {open?.kind === "payment" && group && (
@@ -214,6 +284,10 @@ export default function App() {
           onChange={(draft) => setOpen({ kind: "payment", draft })}
           onSave={recordPayment} />
       )}
+      {open?.kind === "account" && <AccountDialog cloud={cloud} onClose={() => setOpen(null)} />}
+      {open?.kind === "invite" && group && mode === "cloud" && <InviteDialog group={group} cloud={cloud} onClose={() => setOpen(null)} />}
+      {group && mode === "cloud" && about && !about.claimed && (!open || open.kind === "who")
+        && <WhoDialog key={group.id} group={group} cloud={cloud} onDone={() => setOpen(null)} />}
       {open?.kind === "about" && <AboutDialog onClose={() => setOpen(null)} />}
       {open?.kind === "share" && group && <ShareDialog group={group} onUpi={rememberUpi} onClose={() => setOpen(null)} />}
       {open?.kind === "upi" && group && (
@@ -222,7 +296,7 @@ export default function App() {
       )}
 
       <div className="toast" role="status">
-        {toast && <p key={toast.text}>{toast.text}{toast.undo && <button onClick={() => { setState(toast.undo!); setToast(null); }}>Undo</button>}</p>}
+        {toast && <p key={toast.text}>{toast.text}{toast.undo && <button onClick={() => undo(toast.undo!)}>Undo</button>}</p>}
       </div>
       {petals > 0 && <Petals key={petals} />}
     </div>
@@ -280,7 +354,7 @@ function Tabs({ groups, active, onPick, onNew }: TabsProps) {
   );
 }
 
-function Hero({ group, onEdit, onAdd }: { group: Group; onEdit: () => void; onAdd: () => void }) {
+function Hero({ group, onEdit, onAdd, onInvite }: { group: Group; onEdit: () => void; onAdd: () => void; onInvite: (() => void) | null }) {
   const balances = balancesOf(group);
   const mine = balances[group.me] ?? 0;
   const total = group.expenses.reduce((sum, e) => sum + e.amount, 0);
@@ -300,6 +374,7 @@ function Hero({ group, onEdit, onAdd }: { group: Group; onEdit: () => void; onAd
         <p>{formatMoney(total)} spent by {group.members.length} people</p>
         <div className="actions">
           <button className="add" onClick={onAdd}>Add expense</button>
+          {onInvite && <button className="line invite" onClick={onInvite}>Invite</button>}
           <button className="line" onClick={onEdit}>Edit group</button>
         </div>
       </div>

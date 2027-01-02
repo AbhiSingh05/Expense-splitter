@@ -6,6 +6,7 @@ import { parseState, sampleState, summaryText, withDefaultNames } from "./store"
 
 import { backupName, fingerprint, isUntouched, makeBackup, mergeBackup, readBackup } from "./backup";
 import { billShares, blankBill, readBill, type BillDraft } from "./bill";
+import { apply, diff, invert } from "./changes";
 import { asksOf, payers, shareText } from "./share";
 import { findRef, isUpiId, upiLink } from "./upi";
 
@@ -200,6 +201,44 @@ describe("sharing", () => {
     const asks = asksOf({ ...g, members: members.map(({ id, name }) => ({ id, name })) });
     expect(asks[0]!.link).toBeNull();
     expect(shareText(g, asks)).not.toContain("UPI");
+  });
+});
+
+describe("changes", () => {
+  const before = sampleState().groups;
+  const edited = () => {
+    const now = structuredClone(before);
+    now[0]!.expenses.splice(1, 1);
+    now[0]!.expenses[0]!.title = "Villa";
+    now[0]!.members[1]!.name = "Riya";
+    now[1]!.payments.push({ id: "new", from: "you", to: "p2", amount: 500, date: "2027-01-01" });
+    now.push({ ...structuredClone(now[1]!), id: "third" });
+    return now;
+  };
+  it("finds every edit, and Undo puts everything back in order", () => {
+    const now = edited(), changes = diff(before, now);
+    expect(apply(before, changes)).toEqual(now);
+    expect(apply(now, invert(changes))).toEqual(before);
+    expect(diff(before, before)).toEqual([]);
+  });
+  it("brings back a deleted group with its records", () => {
+    const gone = before.slice(1), changes = diff(before, gone);
+    expect(apply(gone, changes)).toEqual(gone);
+    expect(apply(gone, invert(changes))).toEqual(before);
+  });
+  it("Undo leaves a friend's new expense and new person alone", () => {
+    const mine = structuredClone(before);
+    mine[0]!.name = "Goa 2027";
+    mine[0]!.expenses.pop();
+    const changes = diff(before, mine);
+    const theirs = structuredClone(mine);
+    theirs[0]!.expenses.push({ ...theirs[0]!.expenses[0]!, id: "friend" });
+    theirs[0]!.members.push({ id: "p9", name: "Dev" });
+    const undone = apply(theirs, invert(changes))[0]!;
+    expect(undone.name).toBe(before[0]!.name);
+    expect(undone.expenses.map((e) => e.id)).toContain("friend");
+    expect(undone.expenses).toHaveLength(before[0]!.expenses.length + 1);
+    expect(undone.members.map((m) => m.id)).toContain("p9");
   });
 });
 

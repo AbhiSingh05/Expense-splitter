@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { newId } from "../lib/draft";
 import { backupName, isUntouched, makeBackup, mergeBackup, readBackupFile, replaceWith, saveFile, type Backup } from "../lib/backup";
 import type { Group, State } from "../lib/types";
 import { Dialog } from "./Dialog";
@@ -10,11 +11,11 @@ const when = (iso: string) => {
   return Number.isNaN(date.getTime()) ? "" : date.toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
 };
 
-interface Props { state: State; status: string; onSaved: () => void; onRestore: (next: State, text: string) => void; onClose: () => void }
+interface Props { state: State; synced: boolean; status: string; onSaved: () => void; onRestore: (next: State, text: string) => void; onClose: () => void }
 
-export function BackupDialog({ state, status, onSaved, onRestore, onClose }: Props) {
+export function BackupDialog({ state, synced, status, onSaved, onRestore, onClose }: Props) {
   const [backup, setBackup] = useState<Backup | null>(null);
-  const [how, setHow] = useState<"add" | "replace">(isUntouched(state) ? "replace" : "add");
+  const [how, setHow] = useState<"add" | "replace">(!synced && isUntouched(state) ? "replace" : "add");
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
 
@@ -35,6 +36,10 @@ export function BackupDialog({ state, status, onSaved, onRestore, onClose }: Pro
     if (how === "replace") return onRestore(replaceWith(backup!), "Backup restored");
     const { state: next, added } = mergeBackup(state, backup!);
     if (!added) return setError("Everything in this backup is already here.");
+    // In an account every group needs an id that nobody else's group can have.
+    const fresh = new Map(next.groups.filter((g) => !state.groups.includes(g)).map((g) => [g.id, newId()]));
+    if (synced) next.groups = next.groups.map((g) => ({ ...g, id: fresh.get(g.id) ?? g.id }));
+    if (synced) next.active = fresh.get(next.active) ?? next.active;
     onRestore(next, `${count(added, "group")} added from backup`);
   };
 
@@ -56,8 +61,8 @@ export function BackupDialog({ state, status, onSaved, onRestore, onClose }: Pro
             <legend>How should it be restored?</legend>
             <label><input type="radio" name="how" checked={how === "add"} onChange={() => { setError(""); setHow("add"); }} />
               <span><b>Add to what is here</b><small>Your groups stay as they are. If a group differs, the backup comes in as a copy.</small></span></label>
-            <label><input type="radio" name="how" checked={how === "replace"} onChange={() => { setError(""); setHow("replace"); }} />
-              <span><b>Replace everything</b><small>{state.groups.length ? `Removes the ${describe(state.groups)} now in this browser.` : "There is nothing here to lose."}</small></span></label>
+            {!synced && <label><input type="radio" name="how" checked={how === "replace"} onChange={() => { setError(""); setHow("replace"); }} />
+              <span><b>Replace everything</b><small>{state.groups.length ? `Removes the ${describe(state.groups)} now in this browser.` : "There is nothing here to lose."}</small></span></label>}
           </fieldset>
         </>
       ) : (

@@ -52,6 +52,7 @@ export function useCloud(handlers: Handlers) {
   const [sync, setSync] = useState<Sync>("saving");
   const [invite, setInvite] = useState(takeInvite);
   const [ready, setReady] = useState(false);
+  const [trouble, setTrouble] = useState("");
   const cloud = useRef<Awaited<ReturnType<typeof loadCloud>> | null>(null);
   const latest = useRef(handlers);
   latest.current = handlers;
@@ -76,7 +77,6 @@ export function useCloud(handlers: Handlers) {
   const prepare = async () => {
     try {
       cloud.current ??= await loadCloud();
-      setReady(true);
       cloud.current.start({
         onUser: (who) => {
           setPerson(who);
@@ -90,8 +90,12 @@ export function useCloud(handlers: Handlers) {
         onGroups: (groups, about, state) => { setInfo(about); setSync(state); setMode("cloud"); latest.current.onGroups(groups); },
         onError: (text) => latest.current.onMessage(text),
       });
+      if (get(local, SIGNED_IN) === "1") return setReady(true);
+      const reached = await cloud.current.loadGoogle();
+      setTrouble(reached ? "" : navigator.onLine ? cloud.current.BLOCKED : "No internet connection. Try again when you are online.");
+      setReady(reached);
     } catch {
-      latest.current.onMessage("Sign-in could not load. Check your internet and try again.");
+      setTrouble("Sign-in could not load. Check your internet and try again.");
     }
   };
   useEffect(() => { if (wasSignedIn()) void prepare(); }, []);
@@ -114,7 +118,7 @@ export function useCloud(handlers: Handlers) {
   }, []);
 
   return {
-    available: !!CONFIG, mode, person, info, sync, invite, ready, prepare,
+    available: !!CONFIG, mode, person, info, sync, invite, ready, trouble, prepare: () => { setTrouble(""); return prepare(); },
     signIn: () => cloud.current!.signIn(),
     signOut: () => cloud.current!.leaveAccount(),
     push: (changes: Change[], before: Group[], after: Group[]) => { if (mode === "cloud") cloud.current!.push(changes, before, after); },

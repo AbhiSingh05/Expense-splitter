@@ -16,10 +16,11 @@ export const SYNC = { synced: "All changes saved", saving: "Syncing…", offline
 export function AccountDialog({ cloud, onClose }: { cloud: Cloud; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const { person, ready } = cloud;
+  const { person, ready, trouble } = cloud;
   useEffect(() => { if (!cloud.ready) void cloud.prepare(); }, []);
 
   const signIn = async () => {
+    if (trouble) return cloud.prepare();
     if (busy || !ready) return;
     setBusy(true);
     setError("");
@@ -50,14 +51,14 @@ export function AccountDialog({ cloud, onClose }: { cloud: Cloud; onClose: () =>
     </Dialog>
   );
   return (
-    <Dialog title={cloud.invite ? "Join a shared group" : "Sign in"} onClose={onClose} onSubmit={() => void signIn()} footer={<p role="alert" className="error">{error}</p>}>
+    <Dialog title={cloud.invite ? "Join a shared group" : "Sign in"} onClose={onClose} onSubmit={() => void signIn()} footer={<p role="alert" className="error">{error || trouble}</p>}>
       <p className="big">{cloud.invite ? "Sign in to join your friends" : "Same account book on every phone"}</p>
       <ul className="gains">
         <li>Your groups open on all your devices</li>
         <li>Friends add expenses from their own phones</li>
         <li>It still works offline and catches up later</li>
       </ul>
-      <button className="google" disabled={!ready || busy}><GoogleLogo />{busy ? "Waiting for Google…" : ready ? "Continue with Google" : "Loading…"}</button>
+      <button className="google" disabled={(!ready && !trouble) || busy}><GoogleLogo />{busy ? "Waiting for Google…" : trouble ? "Try again" : ready ? "Continue with Google" : "Loading…"}</button>
       <p className="hint">Groups in this browser move to your account. Hisaab gets your name, email and photo from Google, nothing else. People in a group can see everything in it, UPI IDs included.</p>
     </Dialog>
   );

@@ -209,6 +209,30 @@ export function start(l: Listener) {
   });
 }
 
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/**
+ * Google's pop-up needs a script from apis.google.com. On a weak connection the first try can fail, and
+ * Firebase then reports only "internal-error". Loading it ahead, with retries, avoids that.
+ */
+export async function loadGoogle(): Promise<boolean> {
+  const there = () => !!(window as { gapi?: { load?: unknown } }).gapi?.load;
+  for (const pause of [0, 1000, 2500]) {
+    await wait(pause);
+    if (EMULATOR || there()) return true;
+    const loaded = await new Promise<boolean>((done) => {
+      const script = Object.assign(document.createElement("script"), { src: "https://apis.google.com/js/api.js", async: true });
+      const timer = setTimeout(() => done(false), 12_000);
+      script.onload = () => { clearTimeout(timer); done(there()); };
+      script.onerror = () => { clearTimeout(timer); script.remove(); done(false); };
+      document.head.append(script);
+    });
+    if (loaded) return true;
+  }
+  return false;
+}
+export const BLOCKED = "This phone could not reach Google's sign-in. Check your internet, or switch off VPN, ad blocker or Private DNS for a moment, and try again.";
+
 /** Returns a message to show, or null if it worked or the person changed their mind. */
 export async function signIn(): Promise<string | null> {
   try {
@@ -222,7 +246,7 @@ export async function signIn(): Promise<string | null> {
     const code = (e as { code?: string }).code;
     if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request" || code === "auth/user-cancelled") return null;
     if (code === "auth/popup-blocked") return "Your browser blocked the Google window. Allow pop-ups for this site and try again.";
-    if (code === "auth/network-request-failed") return "No internet connection. Try again when you are online.";
+    if (code === "auth/network-request-failed" || code === "auth/internal-error") return navigator.onLine ? BLOCKED : "No internet connection. Try again when you are online.";
     if (code === "auth/operation-not-supported-in-this-environment") return "Google sign-in does not work in this app's browser. Open Hisaab in Chrome or Safari.";
     return `Google sign-in did not work${code ? ` (${code.replace("auth/", "")})` : ""}. Try again.`;
   }

@@ -340,6 +340,12 @@ dialog footer a.quiet { color: var(--link); flex: 1 0 auto }
 .view-shares li { display: flex; align-items: center; gap: 12px; min-height: 46px } .view-shares span:nth-child(2) { flex: 1; overflow-wrap: anywhere } .view-shares b { font-variant-numeric: tabular-nums }
 input:disabled { opacity: .6; cursor: not-allowed }
 label .hint { font-weight: 400 }
+.claim { margin: 8px 0 14px; padding: 14px 16px; border-radius: 12px; background: var(--gold); color: #2b0b11; display: grid; gap: 4px; animation: rise .4s var(--spring) }
+.claim small { font-size: 15px } .claim strong { font-size: 20px }
+.claim div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px }
+.claim button { border: 1.5px solid #2b0b11 } .claim .yes { flex: 1; background: #2b0b11; color: #fff }
+.wait { font-style: normal; font-size: 15px; color: var(--soft); text-align: right }
+.wait button { min-height: 36px; padding: 0 4px; color: var(--link); text-decoration: underline; text-underline-offset: 4px }
 .found { padding: 14px 16px; border-radius: 10px; background: var(--tint); overflow-wrap: anywhere }
 .found > b { display: block; font-size: 24px; line-height: 1.2; font-stretch: 85% }
 .found small, .choices small { display: block; font-size: 15px; color: var(--soft); font-weight: 400 }

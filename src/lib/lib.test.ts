@@ -7,6 +7,7 @@ import { parseState, sampleState, summaryText, withDefaultNames } from "./store"
 import { backupName, fingerprint, isUntouched, makeBackup, mergeBackup, readBackup } from "./backup";
 import { billShares, blankBill, readBill, type BillDraft } from "./bill";
 import { apply, diff, invert } from "./changes";
+import { rightTo, sortPayments } from "./claims";
 import { asksOf, payers, shareText } from "./share";
 import { findRef, isUpiId, upiLink } from "./upi";
 
@@ -239,6 +240,39 @@ describe("changes", () => {
     expect(undone.expenses.map((e) => e.id)).toContain("friend");
     expect(undone.expenses).toHaveLength(before[0]!.expenses.length + 1);
     expect(undone.members.map((m) => m.id)).toContain("p9");
+  });
+});
+
+describe("who may say money was paid", () => {
+  const pay = (id: string, from: string, to: string, more = {}) => ({ id, from, to, amount: 100, date: "2027-01-01", ...more });
+  const run = (by: Record<string, string>, all: ReturnType<typeof pay>[], uids = ["A", "S", "R"], me = "A") =>
+    sortPayments(all, { people: { A: "abhi", S: "shiv", R: "ravi" }, uids, owner: "A", by: new Map(Object.entries(by)), me }, (m) => m);
+  const ids = (x: { counted: { id: string }[]; claims: { payment: { id: string } }[] }) => [x.counted.map((p) => p.id), x.claims.map((c) => c.payment.id)];
+  it("counts the receiver's word, and only that", () => {
+    expect(ids(run({ p: "A" }, [pay("p", "shiv", "abhi")]))).toEqual([["p"], []]);
+    expect(ids(run({ p: "S" }, [pay("p", "shiv", "abhi")]))).toEqual([[], ["p"]]);
+    expect(ids(run({ p: "S" }, [pay("p", "ravi", "abhi")]))).toEqual([[], ["p"]]);
+    expect(ids(run({ p: "S" }, [pay("p", "abhi", "ravi")]))).toEqual([[], ["p"]]);
+  });
+  it("lets the owner speak for someone without an account", () =>
+    expect(ids(run({ p: "A" }, [pay("p", "shiv", "guest")]))).toEqual([["p"], []]));
+  it("settles a claim once, on yes, and not on no", () => {
+    const claim = pay("c", "shiv", "abhi");
+    expect(ids(run({ c: "S", y: "A" }, [claim, pay("y", "shiv", "abhi", { claim: "c" })]))).toEqual([["y"], []]);
+    const no = run({ c: "S", n: "A" }, [claim, pay("n", "shiv", "abhi", { claim: "c", denied: true })]);
+    expect(ids(no)).toEqual([[], ["c"]]);
+    expect(no.claims[0]!.denied).toBe(true);
+    expect(ids(run({ c: "S", y: "S" }, [claim, pay("y", "shiv", "abhi", { claim: "c" })]))[0]).toEqual([]);
+  });
+  it("keeps what someone confirmed before leaving, but not what they claimed", () => {
+    expect(ids(run({ p: "R" }, [pay("p", "shiv", "ravi")], ["A", "S"]))).toEqual([["p"], []]);
+    expect(ids(run({ p: "R" }, [pay("p", "ravi", "abhi")], ["A", "S"]))).toEqual([[], ["p"]]);
+  });
+  it("offers each person the right button", () => {
+    expect(rightTo("shiv", "abhi", "abhi", true, ["shiv"])).toBe("record");
+    expect(rightTo("shiv", "abhi", "shiv", false, ["abhi"])).toBe("claim");
+    expect(rightTo("ravi", "abhi", "shiv", false, ["abhi"])).toBeNull();
+    expect(rightTo("shiv", "ravi", "abhi", true, ["shiv", "ravi"])).toBeNull();
   });
 });
 

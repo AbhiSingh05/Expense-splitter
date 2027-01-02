@@ -22,6 +22,8 @@ import { UpiDialog, type UpiDraft } from "./components/UpiDialog";
 import { WhoDialog } from "./components/WhoDialog";
 import { apply, diff, invert, type Change } from "./lib/changes";
 import { firstName, useCloud, wasSignedIn } from "./lib/useCloud";
+import { rightTo, type Right } from "./lib/claims";
+import type { Claim } from "./lib/cloud";
 import { isUpiId } from "./lib/upi";
 import { blankDraft, draftFrom, newId, today, type ExpenseDraft } from "./lib/draft";
 import { balancesOf, settle, sharesOf } from "./lib/ledger";
@@ -160,7 +162,16 @@ export default function App() {
   const edit = (change: (g: Group) => Group, text: string) =>
     commit({ ...state, groups: state.groups.map((g) => (g.id === group!.id ? change(g) : g)) }, text);
 
+  /** Who may say that money was paid. Without an account, everything is one person's own notes. */
+  const right = (from: string, to: string) => (mode === "cloud" && about ? rightTo(from, to, group!.me, about.owner, about.taken) : "record" as const);
+  const receiver = (p: Payment) => group!.members.find((m) => m.id === p.to)!.name;
+
   const recordPayment = (p: Payment) => {
+    if (right(p.from, p.to) === "claim") {
+      cloud.claimPaid(group!.id, p);
+      setOpen(null);
+      return setToast({ text: `${receiver(p)} will be asked to confirm` });
+    }
     const paid = { ...group!, payments: [...group!.payments, p] };
     if (!settle(balancesOf(paid)).length) setPetals((n) => n + 1);
     edit(() => paid, "Payment recorded");
@@ -169,13 +180,22 @@ export default function App() {
   const fromUpi = useRef<Undo | undefined>(undefined);
   const recordUpi = (p: Payment) => {
     setToast(null);
+    fromUpi.current = undefined;
+    if (right(p.from, p.to) === "claim") return cloud.claimPaid(group!.id, p);
     fromUpi.current = mutate({ ...state, groups: state.groups.map((g) => (g.id === group!.id ? { ...g, payments: [...g.payments, p] } : g)) });
   };
   const closeUpi = (recorded: boolean) => {
     setOpen(null);
-    if (!recorded) return;
+    if (!recorded || !fromUpi.current) return;
     setToast({ text: "Payment recorded", undo: fromUpi.current });
     if (!settle(balancesOf(group!)).length) setPetals((n) => n + 1);
+  };
+  const answer = (c: Claim, yes: boolean) => {
+    const { from, to, amount, date, ref } = c.payment;
+    const reply: Payment = { id: newId(), from, to, amount, date, ...(ref && { ref }), claim: c.payment.id };
+    if (yes) return recordPayment(reply);
+    cloud.claimPaid(group!.id, { ...reply, denied: true });
+    setToast({ text: `${c.by} will see that it has not arrived` });
   };
   /** Saved while typing, because opening a UPI app can close this page. */
   const rememberUpi = (id: string, upi: string) => {
@@ -255,7 +275,7 @@ export default function App() {
 
       {group && (
         <main>
-          <Settle group={group} query={query} onPick={(q) => { setQuery(q); if (q) setView("expenses"); }} onShare={() => setOpen({ kind: "share" })} onUpi={(draft) => setOpen({ kind: "upi", draft })} onPay={(draft) => setOpen({ kind: "payment", draft })} onMessage={(text) => setToast({ text })} />
+          <Settle group={group} claims={about?.claims ?? []} right={right} onAnswer={answer} onCancel={(id) => cloud.cancelClaim(group.id, id)} query={query} onPick={(q) => { setQuery(q); if (q) setView("expenses"); }} onShare={() => setOpen({ kind: "share" })} onUpi={(draft) => setOpen({ kind: "upi", draft })} onPay={(draft) => setOpen({ kind: "payment", draft })} onMessage={(text) => setToast({ text })} />
           <Records group={group} query={query} onQuery={setQuery}
             canEdit={canEdit} shared={shared}
             onOpen={(e) => setOpen(canEdit(e.id) ? { kind: "expense", draft: draftFrom(e, group.members) } : { kind: "view", id: e.id })}
@@ -301,7 +321,7 @@ export default function App() {
           }} />
       )}
       {open?.kind === "payment" && group && (
-        <PaymentDialog draft={open.draft} members={group.members} onClose={() => setOpen(null)}
+        <PaymentDialog right={right} draft={open.draft} members={group.members} onClose={() => setOpen(null)}
           onChange={(draft) => setOpen({ kind: "payment", draft })}
           onSave={recordPayment} />
       )}
@@ -312,7 +332,7 @@ export default function App() {
       {open?.kind === "about" && <AboutDialog onClose={() => setOpen(null)} />}
       {open?.kind === "share" && group && <ShareDialog group={group} taken={about?.taken ?? []} onUpi={rememberUpi} onClose={() => setOpen(null)} />}
       {open?.kind === "upi" && group && (
-        <UpiDialog draft={open.draft} group={group} taken={about?.taken ?? []} onRecord={recordUpi} onClose={closeUpi}
+        <UpiDialog asks={right(open.draft.from, open.draft.to) === "claim"} draft={open.draft} group={group} taken={about?.taken ?? []} onRecord={recordUpi} onClose={closeUpi}
           onChange={(draft) => { setOpen({ kind: "upi", draft }); rememberUpi(draft.to, draft.upi.trim()); }} />
       )}
 
@@ -418,7 +438,21 @@ function Hero({ group, onEdit, onAdd, onInvite }: { group: Group; onEdit: () => 
   );
 }
 
-function Settle({ group, query, onPick, onShare, onUpi, onPay, onMessage }: { group: Group; query: string; onPick: (q: string) => void; onShare: () => void; onUpi: (d: UpiDraft) => void; onPay: (d: PaymentDraft) => void; onMessage: (text: string) => void }) {
+interface SettleProps {
+  group: Group;
+  claims: Claim[];
+  right: (from: string, to: string) => Right;
+  query: string;
+  onAnswer: (c: Claim, yes: boolean) => void;
+  onCancel: (id: string) => void;
+  onPick: (q: string) => void;
+  onShare: () => void;
+  onUpi: (d: UpiDraft) => void;
+  onPay: (d: PaymentDraft) => void;
+  onMessage: (text: string) => void;
+}
+
+function Settle({ group, claims, right, query, onAnswer, onCancel, onPick, onShare, onUpi, onPay, onMessage }: SettleProps) {
   const transfers = settle(balancesOf(group));
   const name = nameIn(group);
   const text = summaryText(group);
@@ -431,17 +465,40 @@ function Settle({ group, query, onPick, onShare, onUpi, onPay, onMessage }: { gr
     <aside>
       <section className="slip">
         <h2>Settle up</h2>
+        {claims.filter((c) => c.payment.to === group.me && !c.denied).map((c) => (
+          <div key={c.payment.id} className="claim">
+            <p>{c.payment.from === c.payment.to || c.by === name(c.payment.from) ? <><b>{c.by}</b> says they paid you</> : <><b>{c.by}</b> says <b>{name(c.payment.from)}</b> paid you</>} <strong>{formatMoney(c.payment.amount)}</strong></p>
+            {c.payment.ref && <small>UPI no. {c.payment.ref}</small>}
+            <small>Check your bank first. The balance changes only if you say yes.</small>
+            <div><button className="yes" onClick={() => onAnswer(c, true)}>Yes, received</button><button onClick={() => onAnswer(c, false)}>Not received</button></div>
+          </div>
+        ))}
+        {claims.filter((c) => c.mine && c.denied).map((c) => (
+          <div key={c.payment.id} className="claim">
+            <p><b>{name(c.payment.to)}</b> says your <strong>{formatMoney(c.payment.amount)}</strong> has not arrived.</p>
+            <small>Check your UPI app, or talk to them.</small>
+            <div><button onClick={() => onCancel(c.payment.id)}>OK, remove it</button></div>
+          </div>
+        ))}
         {transfers.length ? (
           <ul className="transfers" ref={list}>
             {transfers.map((t) => (
               <li key={t.from + t.to} data-flip={t.from + t.to}>
                 <p><Avatar members={group.members} id={t.from} /><span>{name(t.from)}</span><svg viewBox="0 0 40 12" role="img" aria-label="pays"><path d="M1 6h37M33 1l5 5-5 5" /><circle className="coin" cx="3" cy="6" r="3.5" /></svg><Avatar members={group.members} id={t.to} /><span>{name(t.to)}</span></p>
                 <b>{formatMoney(t.amount)}</b>
-                <button className="upi-pay" aria-label={`UPI payment from ${name(t.from)} to ${name(t.to)}`}
-                  onClick={() => onUpi({ from: t.from, to: t.to, amount: moneyInput(t.amount), upi: group.members.find((m) => m.id === t.to)?.upi ?? "" })}>
-                  {t.from === group.me ? "Pay by UPI" : t.to === group.me ? "Get QR" : "UPI"}</button>
-                <button className="mark" onClick={() => onPay({ from: t.from, to: t.to, amount: moneyInput(t.amount), date: today() })}
-                  aria-label={`Record payment from ${name(t.from)} to ${name(t.to)}`}>Mark paid</button>
+                {(() => {
+                  const may = right(t.from, t.to);
+                  const sent = claims.find((c) => c.mine && !c.denied && c.payment.from === t.from && c.payment.to === t.to);
+                  if (!may) return <em className="wait">Only {name(t.to)} can confirm this</em>;
+                  if (sent) return <em className="wait">Waiting for {name(t.to)} to confirm {formatMoney(sent.payment.amount)} <button onClick={() => onCancel(sent.payment.id)}>Cancel</button></em>;
+                  return <>
+                    <button className="upi-pay" aria-label={`UPI payment from ${name(t.from)} to ${name(t.to)}`}
+                      onClick={() => onUpi({ from: t.from, to: t.to, amount: moneyInput(t.amount), upi: group.members.find((m) => m.id === t.to)?.upi ?? "" })}>
+                      {t.from === group.me ? "Pay by UPI" : t.to === group.me ? "Get QR" : "UPI"}</button>
+                    <button className="mark" onClick={() => onPay({ from: t.from, to: t.to, amount: moneyInput(t.amount), date: today() })}
+                      aria-label={`Record payment from ${name(t.from)} to ${name(t.to)}`}>{may === "claim" ? "I have paid" : t.to === group.me ? "Received" : "Mark paid"}</button>
+                  </>;
+                })()}
               </li>
             ))}
           </ul>

@@ -5,7 +5,7 @@ import type { Info, Person, Sync } from "./cloud";
 import { CONFIG } from "./cloudConfig";
 import { newId } from "./draft";
 import { KEY, parseState } from "./store";
-import type { Group } from "./types";
+import type { Group, Payment } from "./types";
 
 const SIGNED_IN = "hisaab.account";
 const MOVING = "hisaab.moving";
@@ -120,6 +120,8 @@ export function useCloud(handlers: Handlers) {
     push: (changes: Change[], after: Group[]) => { if (mode === "cloud") cloud.current!.push(changes, after); },
     makeInvite: (g: Group) => cloud.current!.makeInvite(g),
     stopInvite: (g: Group) => cloud.current!.stopInvite(g),
+    claimPaid: (gid: string, p: Payment) => void cloud.current!.claimPaid(gid, p),
+    cancelClaim: (gid: string, id: string) => void cloud.current!.cancelClaim(gid, id),
     claim: (...args: Parameters<Awaited<ReturnType<typeof loadCloud>>["claim"]>) => cloud.current!.claim(...args),
   };
 }

@@ -8,6 +8,7 @@ import {
   type DocumentData,
 } from "firebase/firestore";
 import type { Change } from "./changes";
+import { sortPayments } from "./claims";
 import { CONFIG, EMULATOR } from "./cloudConfig";
 import { isExpense, isPayment } from "./store";
 import type { Expense, Group, Member, Payment } from "./types";
@@ -15,7 +16,9 @@ import type { Expense, Group, Member, Payment } from "./types";
 export interface Person { uid: string; name: string; email: string; photo: string | null }
 export type Sync = "synced" | "saving" | "offline";
 /** What the cloud knows about a group beyond its accounts. */
-export interface Info { owner: boolean; size: number; claimed: boolean; taken: string[]; invite: string | null; authors: Record<string, Author> }
+export interface Info { owner: boolean; size: number; claimed: boolean; taken: string[]; invite: string | null; authors: Record<string, Author>; claims: Claim[] }
+/** Someone says money was paid, but the person who should have it has not confirmed. It does not count yet. */
+export interface Claim { payment: Payment; by: string; mine: boolean; denied: boolean }
 /** Who added a record. "can" is whether the person signed in may change it. */
 export interface Author { name: string; can: boolean }
 
@@ -92,6 +95,8 @@ function read(id: string, d: DocumentData): { group: Group; info: Info } {
   expenses = expenses.filter((e) => isExpense(e, ids));
   payments = payments.filter((p) => isPayment(p, ids));
   const people = (d.people ?? {}) as Record<string, string>;
+  const { counted, claims } = sortPayments(payments, { people, uids, owner, by, me: uid() }, (mid) => members.find((m) => m.id === mid)?.name);
+  payments = counted;
   const taken = Object.entries(people).filter(([u]) => u !== uid() && (d.uids as string[]).includes(u)).map(([, mid]) => mid);
   const mine = people[uid()];
   const claimed = !!mine && ids.has(mine);
@@ -101,7 +106,7 @@ function read(id: string, d: DocumentData): { group: Group; info: Info } {
   }]));
   return {
     group: { id, name: String(d.name), me: claimed ? mine : (members.find((m) => !taken.includes(m.id)) ?? members[0]!).id, members, expenses, payments },
-    info: { owner: d.owner === uid(), size: (d.uids as string[]).length, claimed, taken, invite: (d.invite as string | null | undefined) ?? null, authors },
+    info: { owner: d.owner === uid(), size: (d.uids as string[]).length, claimed, taken, invite: (d.invite as string | null | undefined) ?? null, authors, claims },
   };
 }
 
@@ -124,6 +129,9 @@ function upgrade(id: string, d: DocumentData) {
   upgraded.add(id);
   if (fields.length) void updateDoc(groupRef(id), fields[0] as FieldPath, fields[1], ...fields.slice(2)).catch(() => { /* tried again next time */ });
 }
+
+export const claimPaid = (gid: string, p: Payment) => report(updateDoc(groupRef(gid), new FieldPath("payments", uid(), p.id), pack(p)));
+export const cancelClaim = (gid: string, id: string) => report(updateDoc(groupRef(gid), new FieldPath("payments", uid(), id), deleteField()));
 
 let listener: Listener;
 let stop: (() => void) | null = null;

@@ -27,6 +27,8 @@ interface Props {
   group: Group;
   /** People with their own account. Only they can change their UPI ID. */
   taken: string[];
+  /** The receiver has an account, so this payment waits for them to confirm it. */
+  asks: boolean;
   onChange: (d: UpiDraft) => void;
   /** Records the payment but leaves the dialog open, so it can show the receipt. */
   onRecord: (p: Payment) => void;
@@ -36,7 +38,7 @@ interface Props {
 /** scan: QR code. confirm: did it go through? saving and done: after the person says yes. */
 type Stage = "scan" | "confirm" | "saving" | "done";
 
-export function UpiDialog({ draft: d, group, taken, onChange, onRecord, onClose }: Props) {
+export function UpiDialog({ draft: d, group, taken, asks, onChange, onRecord, onClose }: Props) {
   const [stage, setStage] = useState<Stage>("scan");
   const [refText, setRefText] = useState("");
   const [receipt, setReceipt] = useState<{ payment: Payment; time: string } | null>(null);
@@ -98,7 +100,7 @@ export function UpiDialog({ draft: d, group, taken, onChange, onRecord, onClose 
         {stage === "scan" && <button className="main">Payment done</button>}
         {stage === "confirm" && <button className="main">{toMe ? "Yes, I got it" : "Yes, it is paid"}</button>}
         {stage === "saving" && <button className="main" disabled>Recording…</button>}
-        {stage === "done" && <button className="main paid-main">Already paid. Close</button>}
+        {stage === "done" && <button className="main paid-main">{asks ? "Done" : "Already paid. Close"}</button>}
       </>}>
       {stage === "scan" && <>
         <label className="amount">
@@ -144,10 +146,10 @@ export function UpiDialog({ draft: d, group, taken, onChange, onRecord, onClose 
       {(stage === "saving" || stage === "done") && receipt && (
         <div className="receipt" role="status">
           <svg className={stage === "done" ? "ring ok" : "ring"} viewBox="0 0 96 96" aria-hidden="true">
-            <circle cx="48" cy="48" r="42" />{stage === "done" && <path d="M29 50l13 13 26-29" />}
+            <circle cx="48" cy="48" r="42" />{stage === "done" && <path d={asks ? "M48 24v26l16 9" : "M29 50l13 13 26-29"} />}
           </svg>
           {stage === "saving" ? <p className="big">Recording payment…</p> : <>
-            <p className="big">Payment recorded</p>
+            <p className="big">{asks ? `Waiting for ${to.name}` : "Payment recorded"}</p>
             <p className="sum">{formatMoney(receipt.payment.amount)}</p>
             <dl>
               <dt>From</dt><dd>{from.name}</dd>
@@ -155,7 +157,7 @@ export function UpiDialog({ draft: d, group, taken, onChange, onRecord, onClose 
               <dt>Time</dt><dd>{receipt.time}</dd>
               <dt>Transaction no.</dt><dd>{receipt.payment.ref ?? "Not added"}</dd>
             </dl>
-            <p className="hint">Confirmed by you, not by the bank.</p>
+            <p className="hint">{asks ? `${to.name} will be asked to confirm. The balance changes after that.` : "Confirmed by you, not by the bank."}</p>
           </>}
         </div>
       )}

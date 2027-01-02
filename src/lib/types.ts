@@ -29,8 +29,9 @@ export interface Expense {
   bill?: Bill;
 }
 
-/** ref is the 12-digit UPI transaction number, when the person entered it. */
-export interface Payment { id: string; from: string; to: string; amount: number; date: string; ref?: string }
+/** claim: the id of the "I have paid" that this answers. denied: the answer was no, so it never counts.
+ * ref is the 12-digit UPI transaction number, when the person entered it. */
+export interface Payment { id: string; from: string; to: string; amount: number; date: string; ref?: string; claim?: string; denied?: boolean }
 
 export interface Group {
   id: string;

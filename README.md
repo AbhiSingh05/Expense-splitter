@@ -48,6 +48,8 @@ npm run dev
 - **Offline first.** Firestore keeps a local copy and sends edits when the connection returns.
 - **People change only what they added.** Records are stored per author (`expenses.<uid>.<id>`), which lets the rules check it
   without reading the record. Someone who joined also controls their own name and UPI ID.
+- **Only the receiver can confirm a payment.** "I have paid" waits for their yes (`src/lib/claims.ts`). Each phone decides this
+  from who wrote the record, which the rules guarantee.
 - **Access is enforced on the server** by `firestore.rules`. Only members can read a group, and joining needs the token of an
   invite that a member made and can turn off.
 - **Firebase loads only for people who sign in**, so everyone else downloads about a third of the code.

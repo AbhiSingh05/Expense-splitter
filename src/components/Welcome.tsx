@@ -43,10 +43,10 @@ const STEPS = [
   ["Settle up", "See who pays whom in the fewest steps, and pay by UPI with a QR code.", "M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"],
 ] as const;
 
-interface Props { onStart: (name: string) => void; onSample: (() => void) | null; onSignIn: (() => void) | null }
+interface Props { onStart: (name: string) => void; onSignIn: (() => void) | null }
 
 /** What a new person sees below the header, before there is any group. */
-export function Welcome({ onStart, onSample, onSignIn }: Props) {
+export function Welcome({ onStart, onSignIn }: Props) {
   const steps = useSeen<HTMLElement>();
   return (
     <main className="welcome">
@@ -66,10 +66,9 @@ export function Welcome({ onStart, onSample, onSignIn }: Props) {
           {STEPS.map(([title, text, icon]) => <li key={title}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={icon} /></svg><div><h3>{title}</h3><p>{text}</p></div></li>)}
         </ol>
       </section>
-      {(onSample || onSignIn) && (
+      {onSignIn && (
         <section className="more-ways">
-          {onSignIn && <div><p><b>Already use Hisaab?</b> Sign in and your groups open here.</p><button onClick={onSignIn}>Sign in</button></div>}
-          {onSample && <div><p><b>Just looking?</b> Open a made-up trip and try everything.</p><button onClick={onSample}>Show a sample</button></div>}
+          <div><p><b>Already use Hisaab?</b> Sign in and your groups open here.</p><button onClick={onSignIn}>Sign in</button></div>
         </section>
       )}
     </main>

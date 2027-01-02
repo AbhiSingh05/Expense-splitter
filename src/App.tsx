@@ -36,7 +36,7 @@ import { balancesOf, settle, sharesOf } from "./lib/ledger";
 import { formatMoney, moneyInput } from "./lib/money";
 import { fingerprint, isDemo, loadMark, saveMark } from "./lib/backup";
 import { canMove, useCountUp, useFlip } from "./lib/motion";
-import { KEY, load, parseState, sampleState, save, summaryText } from "./lib/store";
+import { KEY, load, parseState, save, summaryText } from "./lib/store";
 import { type Expense, type Group, type Payment, type State } from "./lib/types";
 
 type Open =
@@ -308,8 +308,7 @@ export default function App() {
         </main>
       )}
       {!group && mode !== "opening" && (
-        <Welcome onStart={openNewGroup} onSignIn={cloud.available && mode === "local" ? () => setOpen({ kind: "account" }) : null}
-          onSample={mode === "local" ? () => commit(sampleState(), "Sample groups added") : null} />
+        <Welcome onStart={openNewGroup} onSignIn={cloud.available && mode === "local" ? () => setOpen({ kind: "account" }) : null} />
       )}
       {mode !== "opening" && <Footer synced={mode === "cloud"} status={backupStatus} onBackup={openBackup} onAbout={() => setOpen({ kind: "about" })}
         onInstall={install && (() => { void install.prompt(); setInstall(null); })} />}

@@ -142,7 +142,7 @@ dialog[open] { display: flex }
 dialog::backdrop { background: #2b0b11b8 }
 dialog form { display: flex; flex-direction: column; width: 100% }
 dialog header { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 22px; background: var(--band); color: #fff }
-.body { overflow-y: auto; padding: 20px 22px; display: grid; gap: 18px; overscroll-behavior: contain }
+.body { overflow-y: auto; padding: 20px 22px; display: grid; grid-auto-rows: max-content; gap: 18px; overscroll-behavior: contain }
 .step > label, .body > label, .pair label { display: grid; gap: 5px; font-weight: 600 }
 .body label input, .body label select { font-weight: 400 }
 .body .amount { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 8px; border-bottom: 3px solid var(--band) }
@@ -222,6 +222,13 @@ input[readonly] { cursor: default }
 .receipt dt { color: var(--soft); padding-right: 16px }
 .receipt dd { text-align: right; font-weight: 600; overflow-wrap: anywhere }
 .paid-main, .paid-main:hover { background: light-dark(#237a45, #2f8f54); color: #fff }
+.cards { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory }
+.cards:empty { display: none }
+.cards li { flex: 0 0 min(210px, 70%); scroll-snap-align: center; margin-inline: auto }
+.cards img, .cards .blank { display: block; width: 100%; height: auto; aspect-ratio: 720 / 1000; border-radius: 12px; background: var(--tint) }
+.cards p { display: flex; justify-content: center; gap: 20px }
+.cards a.text { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600 }
+.message { margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--tint); font: inherit; font-size: 16px; white-space: pre-wrap; overflow-wrap: anywhere }
 .found { padding: 14px 16px; border-radius: 10px; background: var(--tint); overflow-wrap: anywhere }
 .found > b { display: block; font-size: 24px; line-height: 1.2; font-stretch: 85% }
 .found small, .choices small { display: block; font-size: 15px; color: var(--soft); font-weight: 400 }

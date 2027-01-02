@@ -8,6 +8,7 @@ import { ExpenseDialog } from "./components/ExpenseDialog";
 import { blankGroup, GroupDialog, type GroupDraft } from "./components/GroupDialog";
 import { GroupsSheet } from "./components/GroupsSheet";
 import { PaymentDialog, type PaymentDraft } from "./components/PaymentDialog";
+import { ShareDialog } from "./components/ShareDialog";
 import { SwipeRow } from "./components/SwipeRow";
 import { Petals, Toran } from "./components/Toran";
 import { UpiDialog, type UpiDraft } from "./components/UpiDialog";
@@ -26,7 +27,8 @@ type Open =
   | { kind: "backup" }
   | { kind: "group"; draft: GroupDraft }
   | { kind: "payment"; draft: PaymentDraft }
-  | { kind: "upi"; draft: UpiDraft };
+  | { kind: "upi"; draft: UpiDraft }
+  | { kind: "share" };
 /** Chrome's install prompt, which TypeScript does not know about. */
 type InstallEvent = Event & { prompt: () => Promise<unknown> };
 
@@ -157,7 +159,7 @@ export default function App() {
 
       {group && (
         <main>
-          <Settle group={group} onUpi={(draft) => setOpen({ kind: "upi", draft })} onPay={(draft) => setOpen({ kind: "payment", draft })} onMessage={(text) => setToast({ text })} />
+          <Settle group={group} onShare={() => setOpen({ kind: "share" })} onUpi={(draft) => setOpen({ kind: "upi", draft })} onPay={(draft) => setOpen({ kind: "payment", draft })} onMessage={(text) => setToast({ text })} />
           <Records group={group} query={query} onQuery={setQuery}
             onOpen={(draft) => setOpen({ kind: "expense", draft })}
             onRemove={(id) => edit((g) => ({ ...g, expenses: g.expenses.filter((e) => e.id !== id) }), "Expense deleted")}
@@ -202,6 +204,7 @@ export default function App() {
           onChange={(draft) => setOpen({ kind: "payment", draft })}
           onSave={recordPayment} />
       )}
+      {open?.kind === "share" && group && <ShareDialog group={group} onUpi={rememberUpi} onClose={() => setOpen(null)} />}
       {open?.kind === "upi" && group && (
         <UpiDialog draft={open.draft} group={group} onRecord={recordUpi} onClose={closeUpi}
           onChange={(draft) => { setOpen({ kind: "upi", draft }); rememberUpi(draft.to, draft.upi.trim()); }} />
@@ -290,7 +293,7 @@ function Hero({ group, onEdit, onAdd }: { group: Group; onEdit: () => void; onAd
   );
 }
 
-function Settle({ group, onUpi, onPay, onMessage }: { group: Group; onUpi: (d: UpiDraft) => void; onPay: (d: PaymentDraft) => void; onMessage: (text: string) => void }) {
+function Settle({ group, onShare, onUpi, onPay, onMessage }: { group: Group; onShare: () => void; onUpi: (d: UpiDraft) => void; onPay: (d: PaymentDraft) => void; onMessage: (text: string) => void }) {
   const transfers = settle(balancesOf(group));
   const name = nameIn(group);
   const text = summaryText(group);
@@ -325,7 +328,8 @@ function Settle({ group, onUpi, onPay, onMessage }: { group: Group; onUpi: (d: U
         ) : <p className="calm">Add an expense and the payments will show up here.</p>}
         <div className="share">
           <button onClick={copy}>Copy summary</button>
-          <a href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer">Send on WhatsApp</a>
+          {transfers.length ? <button onClick={onShare}>Send on WhatsApp</button>
+            : <a href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer">Send on WhatsApp</a>}
           <button onClick={() => onPay({ from: group.me, to: group.members.find((m) => m.id !== group.me)!.id, amount: "", date: today() })}>Other payment</button>
         </div>
       </section>

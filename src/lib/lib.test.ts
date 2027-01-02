@@ -6,6 +6,7 @@ import { parseState, sampleState, summaryText, withDefaultNames } from "./store"
 
 import { backupName, fingerprint, isUntouched, makeBackup, mergeBackup, readBackup } from "./backup";
 import { billShares, blankBill, readBill, type BillDraft } from "./bill";
+import { asksOf, payers, shareText } from "./share";
 import { findRef, isUpiId, upiLink } from "./upi";
 
 const sum = (v: number[]) => v.reduce((a, b) => a + b, 0);
@@ -181,6 +182,24 @@ describe("backup", () => {
     mine.groups[0]!.expenses.pop();
     expect(isUntouched(mine)).toBe(false);
     expect(fingerprint(mine)).not.toBe(fingerprint(state));
+  });
+});
+
+describe("sharing", () => {
+  const members = [{ id: "a", name: "Asha", upi: "asha@okaxis" }, { id: "b", name: "Bina" }, { id: "c", name: "Chirag" }, { id: "d", name: "Dev" }];
+  const g = { id: "g", name: "Chai", me: "a", members, payments: [], expenses: [
+    { id: "e", title: "Chai", amount: 4500, paidBy: "a", date: "2027-01-01", category: "Food" as const, mode: "equal" as const, split: { a: 1, b: 1, c: 1, d: 1 } }] };
+  it("uses one QR for people who owe the same", () => {
+    const asks = asksOf(g);
+    expect(asks).toHaveLength(1);
+    expect(payers(asks[0]!)).toBe("Bina, Chirag and Dev pay Asha");
+    expect(asks[0]!.link).toContain("am=11.25&");
+    expect(shareText(g, asks)).toBe("Chai: ₹45 spent\nBina → Asha: ₹11.25\nChirag → Asha: ₹11.25\nDev → Asha: ₹11.25\n\nAsha UPI: asha@okaxis");
+  });
+  it("sends no QR or ID when none is saved", () => {
+    const asks = asksOf({ ...g, members: members.map(({ id, name }) => ({ id, name })) });
+    expect(asks[0]!.link).toBeNull();
+    expect(shareText(g, asks)).not.toContain("UPI");
   });
 });
 

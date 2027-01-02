@@ -1,8 +1,8 @@
-import qrcode from "qrcode-generator";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { newId, today } from "../lib/draft";
 import { formatMoney, parseMoney } from "../lib/money";
 import { canMove } from "../lib/motion";
+import { qrSquares } from "../lib/qr";
 import type { Group, Payment } from "../lib/types";
 import { findRef, isUpiId, upiLink } from "../lib/upi";
 import { Avatar } from "./Avatar";
@@ -15,13 +15,9 @@ const DAY_LIMIT = 1e7;
 
 function Qr({ text, label }: { text: string; label: string }) {
   const { size, path } = useMemo(() => {
-    const qr = qrcode(0, "M");
-    qr.addData(text);
-    qr.make();
-    const n = qr.getModuleCount();
-    let d = "";
-    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) d += `M${x + 4} ${y + 4}h1v1h-1z`;
-    return { size: n + 8, path: d };
+    const squares = qrSquares(text);
+    const path = squares.map((row, y) => row.map((dark, x) => (dark ? `M${x + 4} ${y + 4}h1v1h-1z` : "")).join("")).join("");
+    return { size: squares.length + 8, path };
   }, [text]);
   return <svg className="qr" viewBox={`0 0 ${size} ${size}`} role="img" aria-label={label} shapeRendering="crispEdges"><path d={path} /></svg>;
 }

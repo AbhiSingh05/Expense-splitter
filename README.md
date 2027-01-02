@@ -12,6 +12,7 @@ Built with React, TypeScript and Vite. No backend: data stays in the browser's l
 - Balance chart, settle-up list, partial payments, category totals
 - Pay by UPI: a QR code with the amount filled in, and a link that opens a UPI app on phones,
   then a receipt with the transaction number once you confirm the payment
+- Share the settle-up on WhatsApp as a picture with a UPI QR code, plus the text
 - Backup to a JSON file and restore it, by adding groups or replacing everything
 - Search, edit, undo, copy a summary or open it in WhatsApp
 - Motion that explains changes: bars grow from zero, rows slide to their new place, numbers roll.

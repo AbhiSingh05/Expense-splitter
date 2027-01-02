@@ -299,7 +299,8 @@ input[readonly] { cursor: default }
 .facts div:first-child { border-radius: 10px 10px 0 0 } .facts div:last-child { border-radius: 0 0 10px 10px }
 .facts dt { font-weight: 700 } .facts dd { margin: 0; color: var(--soft); line-height: 1.35 }
 dialog footer a { display: inline-flex; align-items: center; justify-content: center; min-height: 50px; padding: 6px 18px; border-radius: 8px; font-weight: 700; text-decoration: none }
-dialog footer a.quiet { color: var(--link) }
+dialog footer a.main { flex: 1 0 auto }
+dialog footer a.quiet { color: var(--link); flex: 1 0 auto }
 .found { padding: 14px 16px; border-radius: 10px; background: var(--tint); overflow-wrap: anywhere }
 .found > b { display: block; font-size: 24px; line-height: 1.2; font-stretch: 85% }
 .found small, .choices small { display: block; font-size: 15px; color: var(--soft); font-weight: 400 }

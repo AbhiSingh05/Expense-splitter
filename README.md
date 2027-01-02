@@ -48,4 +48,4 @@ Data lives in one browser and is not shared between people or devices. Clearing 
 so download a backup now and then.
 
 ## Author
-Designed and built by [Abhishek Singh](https://github.com/AbhiSingh05).
+Designed and built by Abhishek Singh: [GitHub](https://github.com/AbhiSingh05), [LinkedIn](https://www.linkedin.com/in/abhishek-singh005/).

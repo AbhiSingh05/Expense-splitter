@@ -3,6 +3,6 @@ export const AUTHOR = {
   name: "Abhishek Singh",
   line: "",
   github: "https://github.com/AbhiSingh05",
-  linkedin: "",
+  linkedin: "https://www.linkedin.com/in/abhishek-singh005/",
   source: "https://github.com/AbhiSingh05/Expense-splitter",
 };

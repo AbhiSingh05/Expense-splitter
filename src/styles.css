@@ -100,7 +100,7 @@ mark { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 
 main { width: min(1240px, 100% - 2 * var(--gutter)); margin: auto; padding: clamp(28px, 4vw, 52px) 0 40px; display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 36px clamp(28px, 5vw, 72px); align-items: start }
 
 aside { order: 2; display: grid; gap: 40px }
-.foot { background: var(--band); color: #fff; padding: clamp(32px, 5vw, 60px) var(--gutter) 0; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px 48px; align-items: end }
+.foot { background: var(--band); color: #fff; padding: clamp(32px, 5vw, 60px) max(var(--gutter), calc((100% - 1240px) / 2)) 0; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px 48px; align-items: end }
 .foot > div { padding-bottom: clamp(32px, 5vw, 60px) }
 .foot h2 { font-size: clamp(26px, 3.4vw, 38px); line-height: 1.05 }
 .foot p { margin-top: 10px; max-width: 60ch }

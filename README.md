@@ -61,6 +61,13 @@ npm run dev
 To try it locally, run `npm run emulators` (needs Java) and `npm run dev:cloud`. To use a real project, put its web config in
 `src/lib/cloudConfig.ts` and publish `firestore.rules`.
 
+## Reading a bill from a photo
+- Gemini, called through Firebase AI Logic, returns the lines of the bill in a fixed structure (`src/lib/scan.ts`).
+- **Its answer is never trusted.** `src/lib/receipt.ts` checks every value, notices tax that is already inside the prices, and compares
+  the sum with the printed total while the person edits. Nothing is saved until they press save.
+- The picture is shrunk first, which also removes its location data. App Check keeps other sites from using the quota.
+- It needs Firebase AI Logic switched on and a reCAPTCHA Enterprise site key in `src/lib/cloudConfig.ts`. Without one, scanning stays hidden.
+
 ## Limits
 UPI links only start a payment. The app cannot confirm it, so payments are marked as paid by hand. Some UPI apps refuse
 links opened from a website to a personal ID; scanning the QR code or copying the ID are the fallbacks.

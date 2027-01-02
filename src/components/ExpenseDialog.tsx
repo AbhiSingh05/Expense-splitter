@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { changeMode, readSplit, toExpense, withBill, type ExpenseDraft } from "../lib/draft";
+import { CAN_SCAN } from "../lib/cloudConfig";
 import { formatMoney, parseMoney } from "../lib/money";
+import { offBy } from "../lib/receipt";
 import { CATEGORIES, type Expense, type Member, type SplitMode } from "../lib/types";
 import { Avatar, colourOf } from "./Avatar";
 import type { Objection } from "../lib/objections";
@@ -24,15 +26,16 @@ interface Props {
   onChange: (d: ExpenseDraft) => void;
   onSave: (e: Expense) => void;
   onDelete: (id: string) => void;
+  onScan: () => void;
   onClose: () => void;
 }
 
-export function ExpenseDialog({ draft: d, members, objections, onChange, onSave, onDelete, onClose }: Props) {
+export function ExpenseDialog({ draft: d, members, objections, onChange, onSave, onDelete, onScan, onClose }: Props) {
   const [error, setError] = useState("");
   const set = (patch: Partial<ExpenseDraft>) => { setError(""); onChange({ ...d, ...patch }); };
   const result = readSplit(d, members);
   // Phones show the split as a second step. Wider screens show the whole form.
-  const [step, setStep] = useState<1 | 2>(1);
+  const [step, setStep] = useState<1 | 2>(d.scanned ? 2 : 1);
   const box = useRef<HTMLDivElement>(null);
   const shown = useRef(step);
   useEffect(() => {
@@ -78,6 +81,7 @@ export function ExpenseDialog({ draft: d, members, objections, onChange, onSave,
       </label>
       {byItem ? <p className="hint from">The amount is the total of your items.</p>
         : <button type="button" className="text from" onClick={() => { setMode("items"); setStep(2); }}>Have a bill? Split it by items</button>}
+      {CAN_SCAN && !d.scanned && <button type="button" className="scan-button" onClick={onScan}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3.500l1.500-2.500h6L16.500 8H20v11H4zM12 16.500a3.200 3.200 0 1 0 0-6.400 3.200 3.200 0 0 0 0 6.400" /></svg>Scan a bill</button>}
       <label>What was it for?
         <input id="title" autoComplete="off" maxLength={80} placeholder="Dinner, cab, tickets" value={d.title}
           onChange={(e) => set({ title: e.target.value })} />
@@ -119,6 +123,14 @@ export function ExpenseDialog({ draft: d, members, objections, onChange, onSave,
           </label>
         ))}
       </fieldset>
+      {byItem && d.bill && d.scanned && (() => {
+        const off = offBy(d.bill, d.scanned.total);
+        return <p className={`scan-note ${off ? "off" : ""}`} role="status">
+          <b>Read from your photo. Check every line.</b>
+          {off === null ? "No total was found on the bill, so compare it yourself." : off === 0 ? `Adds up to the printed total, ${formatMoney(d.scanned.total)}.`
+            : `The bill says ${formatMoney(d.scanned.total)}, but this adds up to ${formatMoney(Math.abs(off))} ${off > 0 ? "more" : "less"}.`}
+        </p>;
+      })()}
       {byItem && d.bill && <BillEditor bill={d.bill} members={members} onChange={(bill) => { setError(""); onChange(withBill(d, bill)); }} />}
       <div className="split">
         <div className="portions" aria-hidden="true">

@@ -10,6 +10,7 @@ import { apply, diff, invert } from "./changes";
 import { rightTo, sortPayments } from "./claims";
 import { groupObjections, isObjection, objectionId, printOf } from "./objections";
 import { entriesFor, readHistory } from "./history";
+import { draftFromReceipt, offBy } from "./receipt";
 import { asksOf, payers, shareText } from "./share";
 import { findRef, isUpiId, upiLink } from "./upi";
 
@@ -311,6 +312,31 @@ describe("history", () => {
     const log = { A: { a: line(1), b: "{", c: JSON.stringify({ at: 3, kind: "hack" }) }, B: { d: line(2) } };
     expect(readHistory(log, "A", (u) => u).map((x) => [x.by, x.at, x.mine])).toEqual([["B", 2, false], ["A", 1, true]]);
   });
+});
+
+describe("reading a bill", () => {
+  const g = group(), now = new Date(2027, 0, 5), blank = blankDraft(g);
+  const read = (r: object) => draftFromReceipt({ readable: true, merchant: "Sagar Dhaba", items: [{ name: "Naan", quantity: 4, amount: 200 }, { name: "Dal", quantity: 1, amount: 180.5 }], tax: 19.03, total: 399.53, ...r }, blank, g.members, now);
+  it("fills the form, ready to save", () => {
+    const d = read({ date: "2027-01-03" })!;
+    expect(d).toMatchObject({ title: "Sagar Dhaba", date: "2027-01-03", mode: "items", amount: "399.53" });
+    expect(d.bill!.items.map((x) => [x.name, x.amount])).toEqual([["Naan × 4", "200"], ["Dal", "180.50"]]);
+    expect(offBy(d.bill!, d.scanned!.total)).toBe(0);
+    expect(toExpense(d, g.members).ok).toBe(true);
+  });
+  it("does not add tax that is already in the prices", () => expect(read({ total: 380.5 })!.amount).toBe("380.50"));
+  it("takes rounding either way", () => {
+    expect(read({ roundOff: 0.47, total: 400 })!.amount).toBe("400");
+    expect(read({ roundOff: -0.53, total: 399 })!.amount).toBe("399");
+  });
+  it("reports a total that does not match", () => { const d = read({ total: 420 })!; expect(offBy(d.bill!, d.scanned!.total)).toBe(-2047); });
+  it("survives nonsense", () => {
+    for (const bad of [null, {}, { readable: false, items: [{ name: "x", amount: 5 }] }, { items: [] }, { items: [null, { name: "x", amount: "12" }, { amount: -4 }, { amount: 1e300 }] }]) expect(draftFromReceipt(bad, blank, g.members, now)).toBeNull();
+    const odd = draftFromReceipt({ items: [{ name: "a".repeat(500), quantity: 1.5, amount: 10 }], merchant: 5, date: "2031-02-31", tax: "x" }, blank, g.members, now)!;
+    expect(odd).toMatchObject({ title: "Bill", date: blank.date, amount: "10" });
+    expect(odd.bill!.items[0]!.name.length).toBeLessThanOrEqual(60);
+  });
+  it("keeps what was already typed", () => expect(draftFromReceipt({ items: [{ amount: 5 }], merchant: "X" }, { ...blank, title: "Lunch" }, g.members, now)!.title).toBe("Lunch"));
 });
 
 describe("storage", () => {

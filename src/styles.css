@@ -364,6 +364,20 @@ textarea { width: 100%; padding: 10px 12px; border: 1.5px solid light-dark(#b98a
 .history .new { background: color-mix(in srgb, var(--gold) 26%, var(--bg)) } .history .k-delete p:first-child, .history .k-object p:first-child, .history .k-deny p:first-child { color: light-dark(#a8182b, #ff9ba6) }
 .history .more { display: block; text-align: center }
 .view-history h3 { font-size: 18px; margin-bottom: 8px }
+.scan-button { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 50px; background: var(--ink); color: var(--bg); font-weight: 700 }
+.scan-button svg { width: 24px }
+.shoots { display: flex; flex-wrap: wrap; gap: 10px } .shoots .text { flex: 1 0 100%; text-align: center }
+.shoot { position: relative; flex: 1 0 140px; display: grid; place-items: center; min-height: 56px; padding: 6px 14px; border-radius: 10px; background: var(--tint); color: var(--link); font-weight: 700; text-align: center }
+.shoot.camera { display: none; background: var(--gold); color: #2b0b11 }
+@media (pointer: coarse) { .shoot.camera { display: grid } }
+.shoot input:not([type="radio"]) { position: absolute; inset: 0; height: 100%; opacity: 0; cursor: pointer } .shoot:focus-within { outline: 3px solid var(--gold); outline-offset: 2px }
+.scanning { position: relative; justify-self: center; overflow: hidden; border-radius: 12px; background: var(--tint) }
+.scanning img { display: block; max-width: 100%; max-height: 42dvh }
+.scanning.busy img { opacity: .72 }
+.scanning i { position: absolute; inset: 0 0 auto; height: 34%; border-bottom: 3px solid var(--gold); background: linear-gradient(transparent, #ffb71b55); animation: scan 1.5s ease-in-out infinite alternate }
+.scan-note { padding: 12px 16px; border-radius: 10px; background: var(--tint) } .scan-note b { display: block } .scan-note.off { background: var(--gold); color: #2b0b11 }
+.tiny { font-size: 13px } .tiny a { color: inherit }
+.grecaptcha-badge { visibility: hidden }
 .found { padding: 14px 16px; border-radius: 10px; background: var(--tint); overflow-wrap: anywhere }
 .found > b { display: block; font-size: 24px; line-height: 1.2; font-stretch: 85% }
 .found small, .choices small { display: block; font-size: 15px; color: var(--soft); font-weight: 400 }
@@ -428,6 +442,7 @@ dialog.closing::backdrop { opacity: 0; transition: opacity .2s }
 @keyframes bloom { from { transform: scale(.3) rotate(-120deg) } }
 @keyframes write { from { stroke-dashoffset: 90 } }
 @keyframes pulse { to { opacity: .35 } }
+@keyframes scan { from { transform: translateY(-60%) } to { transform: translateY(195%) } }
 @keyframes fade { from { opacity: 0 } }
 @keyframes rise { from { opacity: 0; transform: translateY(40px) } }
 @keyframes sink { to { opacity: 0; transform: translateY(40px) } }

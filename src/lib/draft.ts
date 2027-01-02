@@ -15,6 +15,8 @@ export interface ExpenseDraft {
   on: Record<string, boolean>;
   values: Record<string, string>;
   bill: BillDraft | null;
+  /** Set when the items came from a photo: the total printed on the bill, or 0. */
+  scanned?: { total: number };
 }
 
 export const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);

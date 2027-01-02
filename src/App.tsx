@@ -15,6 +15,7 @@ import { HistoryDialog } from "./components/History";
 import { InviteDialog } from "./components/InviteDialog";
 import { Logo } from "./components/Logo";
 import { PaymentDialog, type PaymentDraft } from "./components/PaymentDialog";
+import { ScanDialog } from "./components/ScanDialog";
 import { ShareDialog } from "./components/ShareDialog";
 import { Spending } from "./components/Spending";
 import { SwipeRow } from "./components/SwipeRow";
@@ -40,6 +41,7 @@ import { type Expense, type Group, type Payment, type State } from "./lib/types"
 type Open =
   | { kind: "expense"; draft: ExpenseDraft }
   | { kind: "view"; id: string }
+  | { kind: "scan"; draft: ExpenseDraft }
   | { kind: "groups" }
   | { kind: "backup" }
   | { kind: "group"; draft: GroupDraft }
@@ -157,7 +159,7 @@ export default function App() {
   // A friend deleted this group while a form for it was open.
   const showing = useRef(group?.id);
   useEffect(() => {
-    if (showing.current !== group?.id) setOpen((o) => (o && ["expense", "view", "payment", "upi", "share", "invite", "history"].includes(o.kind) ? null : o));
+    if (showing.current !== group?.id) setOpen((o) => (o && ["expense", "scan", "view", "payment", "upi", "share", "invite", "history"].includes(o.kind) ? null : o));
     showing.current = group?.id;
   }, [group?.id]);
 
@@ -321,9 +323,11 @@ export default function App() {
 
       {viewed && group && <ExpenseView expense={viewed} group={group} author={about?.authors[viewed.id]?.name ?? "a friend"} day={dateLabel(viewed.date)} objections={objections[viewed.id] ?? []} history={history.filter((h) => h.id === viewed.id)}
         onObject={(reason) => { cloud.object(group.id, viewed, reason); setToast({ text: "Objection sent" }); }} onWithdraw={() => cloud.withdraw(group.id, viewed)} onClose={() => setOpen(null)} />}
+      {open?.kind === "scan" && group && <ScanDialog draft={open.draft} members={group.members} onDone={(draft) => setOpen({ kind: "expense", draft })}
+        onClose={() => setOpen({ kind: "expense", draft: open.draft })} />}
       {open?.kind === "expense" && group && (
         <ExpenseDialog objections={(open.draft.id && objections[open.draft.id]) || []} draft={open.draft} members={group.members} onClose={() => setOpen(null)}
-          onChange={(draft) => setOpen({ kind: "expense", draft })}
+          onChange={(draft) => setOpen({ kind: "expense", draft })} onScan={() => setOpen({ kind: "scan", draft: open.draft })}
           onSave={(x) => { setView("expenses"); setQuery(""); edit((g) => ({
             ...g, expenses: g.expenses.some((e) => e.id === x.id) ? g.expenses.map((e) => (e.id === x.id ? x : e)) : [...g.expenses, x],
           }), open.draft.id ? "Expense saved" : `${x.title} added`); }}

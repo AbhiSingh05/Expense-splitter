@@ -363,6 +363,8 @@ textarea { width: 100%; padding: 10px 12px; border: 1.5px solid light-dark(#b98a
 .choices { display: grid; gap: 4px }
 .choices label { display: flex; gap: 12px; padding: 10px 0; cursor: pointer }
 .choices b { display: block }
+.pick { animation: step .35s var(--ease) }
+.have-file { justify-self: start }
 .pick input[type="file"] { padding: 8px; cursor: pointer }
 .pick input::file-selector-button { min-height: 36px; margin-right: 12px; padding: 4px 14px; border: 0; border-radius: 6px; background: var(--band); color: #fff; font: inherit; font-weight: 600; cursor: pointer }
 .hero.empty button + button { margin: 12px 0 0 10px }

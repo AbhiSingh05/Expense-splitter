@@ -11,13 +11,17 @@ const when = (iso: string) => {
   return Number.isNaN(date.getTime()) ? "" : date.toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
 };
 
-interface Props { state: State; synced: boolean; status: string; onSaved: () => void; onRestore: (next: State, text: string) => void; onClose: () => void }
+interface Props { state: State; synced: boolean; status: string; /** The last backup has everything that is here now. */ upToDate: boolean; onSaved: () => void; onRestore: (next: State, text: string) => void; onClose: () => void }
 
-export function BackupDialog({ state, synced, status, onSaved, onRestore, onClose }: Props) {
+export function BackupDialog({ state, synced, status, upToDate, onSaved, onRestore, onClose }: Props) {
   const [backup, setBackup] = useState<Backup | null>(null);
   const [how, setHow] = useState<"add" | "replace">(!synced && isUntouched(state) ? "replace" : "add");
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
+  // Backing up comes first, and restoring after it. With nothing of their own here, people came to restore.
+  const [asked, setAsked] = useState(false);
+  const empty = !state.groups.length || (!synced && isUntouched(state));
+  const canRestore = upToDate || empty || asked;
 
   const choose = async (file: File | undefined) => {
     if (!file) return;
@@ -44,11 +48,12 @@ export function BackupDialog({ state, synced, status, onSaved, onRestore, onClos
   };
 
   return (
-    <Dialog title="Backup" onClose={onClose} onSubmit={backup ? restore : download} footer={<>
+    <Dialog title="Backup" onClose={onClose} onSubmit={backup ? restore : upToDate ? onClose : download} footer={<>
       <p role="alert" className="error">{error}</p>
       {backup && <button type="button" className="quiet" onClick={() => { setBackup(null); setError(""); }}>Cancel</button>}
+      {!backup && upToDate && <button type="button" className="quiet" onClick={download}>Download again</button>}
       <button className="main" disabled={!backup && !state.groups.length}>
-        {backup ? (how === "replace" ? "Replace with backup" : "Add groups") : "Download backup"}</button>
+        {backup ? (how === "replace" ? "Replace with backup" : "Add groups") : upToDate ? "Done" : "Download backup"}</button>
     </>}>
       {backup ? (
         <>
@@ -73,9 +78,11 @@ export function BackupDialog({ state, synced, status, onSaved, onRestore, onClos
           </div>
           <p className="hint">The file has names, expenses and UPI IDs that anyone who opens it can read, so share it with care.</p>
           <p className="hint good" role="status">{note}</p>
-          <label className="pick">Restore from a backup file
+          {!canRestore && <button type="button" className="text have-file" onClick={() => setAsked(true)}>I already have a backup file</button>}
+          {canRestore && <label className="pick">Restore from a backup file
             <input id="backup-file" type="file" accept=".json,application/json" onChange={(e) => { void choose(e.target.files?.[0]); e.target.value = ""; }} />
-          </label>
+            <span className="hint">Choose the .json file to bring its groups back. You will see what is in it first.</span>
+          </label>}
         </>
       )}
     </Dialog>

@@ -297,7 +297,7 @@ export default function App() {
           onBackup={openBackup} onNew={openNewGroup} />
       )}
       {open?.kind === "backup" && (
-        <BackupDialog state={state} synced={mode === "cloud"} status={backupStatus} onClose={() => setOpen(null)}
+        <BackupDialog state={state} synced={mode === "cloud"} status={backupStatus} upToDate={mark?.print === print} onClose={() => setOpen(null)}
           onSaved={() => { const next = { at: new Date().toISOString(), print }; saveMark(next); setMark(next); }}
           onRestore={(next, text) => { setQuery(""); setView("balances"); commit(next, text); }} />
       )}

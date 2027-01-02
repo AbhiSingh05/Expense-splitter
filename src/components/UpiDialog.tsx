@@ -25,6 +25,8 @@ function Qr({ text, label }: { text: string; label: string }) {
 interface Props {
   draft: UpiDraft;
   group: Group;
+  /** People with their own account. Only they can change their UPI ID. */
+  taken: string[];
   onChange: (d: UpiDraft) => void;
   /** Records the payment but leaves the dialog open, so it can show the receipt. */
   onRecord: (p: Payment) => void;
@@ -34,7 +36,7 @@ interface Props {
 /** scan: QR code. confirm: did it go through? saving and done: after the person says yes. */
 type Stage = "scan" | "confirm" | "saving" | "done";
 
-export function UpiDialog({ draft: d, group, onChange, onRecord, onClose }: Props) {
+export function UpiDialog({ draft: d, group, taken, onChange, onRecord, onClose }: Props) {
   const [stage, setStage] = useState<Stage>("scan");
   const [refText, setRefText] = useState("");
   const [receipt, setReceipt] = useState<{ payment: Payment; time: string } | null>(null);
@@ -46,6 +48,7 @@ export function UpiDialog({ draft: d, group, onChange, onRecord, onClose }: Prop
   const from = group.members.find((m) => m.id === d.from)!;
   const to = group.members.find((m) => m.id === d.to)!;
   const iPay = d.from === group.me, toMe = d.to === group.me;
+  const theirs = taken.includes(d.to) && !!to.upi;
   const payee = toMe ? "your" : `${to.name}'s`;
   const amount = parseMoney(d.amount);
   const link = amount && isUpiId(d.upi) ? upiLink(to, d.upi, amount, group.name) : null;
@@ -104,8 +107,9 @@ export function UpiDialog({ draft: d, group, onChange, onRecord, onClose }: Prop
           <input id="upi-amount" inputMode="decimal" autoComplete="off" value={d.amount} onChange={(e) => set({ amount: e.target.value })} />
         </label>
         <label>{toMe ? "Your UPI ID" : `UPI ID of ${to.name}`}
-          <input id="upi-id" type="text" inputMode="email" autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="name@bank" value={d.upi}
+          <input id="upi-id" type="text" inputMode="email" autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="name@bank" value={d.upi} readOnly={theirs}
             onChange={(e) => set({ upi: e.target.value })} />
+          {theirs && <span className="hint">Set by {to.name}. Only they can change it.</span>}
         </label>
         {link ? (
           <div className="upi">
@@ -124,7 +128,7 @@ export function UpiDialog({ draft: d, group, onChange, onRecord, onClose }: Prop
           </div>
         ) : <p className="hint">{!amount ? "Enter an amount to get a QR code."
           : d.upi.trim() ? "A UPI ID looks like name@bank."
-          : `Enter ${payee} UPI ID to get a QR code. It is saved in this browser for next time.`}</p>}
+          : `Enter ${payee} UPI ID to get a QR code. ${taken.includes(d.to) ? `${to.name} can also add it under Edit group, so it is there for everyone.` : "It is saved for next time."}`}</p>}
       </>}
       {stage === "confirm" && (
         <div className="confirm" ref={box}>

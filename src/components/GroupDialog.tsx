@@ -67,10 +67,10 @@ export function GroupDialog({ draft: d, group, taken, ending, onChange, onSave, 
       </label>
       <fieldset className="members">
         <legend>People</legend>
-        <p className="hint">Click a name to change it.</p>
+        <p className="hint">Click a name to change it.{taken.length > 0 && " People who joined with their own account look after their own name and UPI ID."}</p>
         {d.members.map((m, i) => (
           <div key={m.id}>
-            <input id={`member-${m.id}`} aria-label={`Person ${i + 1} name`} autoComplete="off" maxLength={24} placeholder="Name" value={m.name}
+            <input id={`member-${m.id}`} aria-label={`Person ${i + 1} name`} autoComplete="off" maxLength={24} placeholder="Name" value={m.name} disabled={taken.includes(m.id)}
               onFocus={(e) => DEFAULT_NAME.test(m.name) && e.target.select()}
               onChange={(e) => rename(m.id, { name: e.target.value })} />
             <label><input type="radio" name="me" disabled={taken.includes(m.id)} checked={d.me === m.id} onChange={() => set({ me: m.id })} /> Me</label>
@@ -78,7 +78,7 @@ export function GroupDialog({ draft: d, group, taken, ending, onChange, onSave, 
               title={locked(m.id) ? "People with records, and you, cannot be removed" : "Remove"}
               onClick={() => set({ members: d.members.filter((x) => x.id !== m.id) })}><Cross /></button>
             {showUpi && <input id={`upi-${m.id}`} className="upi-field" aria-label={`UPI ID of ${m.name || `person ${i + 1}`}`} placeholder="UPI ID, such as name@bank"
-              inputMode="email" autoComplete="off" autoCapitalize="none" spellCheck={false} value={m.upi ?? ""} onChange={(e) => rename(m.id, { upi: e.target.value })} />}
+              inputMode="email" autoComplete="off" autoCapitalize="none" spellCheck={false} disabled={taken.includes(m.id)} value={m.upi ?? ""} onChange={(e) => rename(m.id, { upi: e.target.value })} />}
           </div>
         ))}
         <button type="button" className="quiet" disabled={d.members.length >= 30}

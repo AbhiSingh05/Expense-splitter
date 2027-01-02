@@ -1,19 +1,19 @@
 import { useRef, type PointerEvent, type ReactNode } from "react";
 import { canMove } from "../lib/motion";
 
-interface Props { id: string; onDelete: () => void; children: ReactNode }
+interface Props { id: string; locked: boolean; onDelete: () => void; children: ReactNode }
 
 /**
  * Swipe left on a touch screen to delete. It is a shortcut only: every row also has a
  * delete button, in the row or in its form, for mouse, keyboard and screen readers.
  */
-export function SwipeRow({ id, onDelete, children }: Props) {
+export function SwipeRow({ id, locked, onDelete, children }: Props) {
   const row = useRef<HTMLLIElement>(null);
   const slide = useRef<HTMLDivElement>(null);
   const drag = useRef({ id: -1, x: 0, y: 0, dx: 0, on: false, swiped: false });
 
   const down = (e: PointerEvent) => {
-    if (e.pointerType === "mouse" || !e.isPrimary) return;
+    if (locked || e.pointerType === "mouse" || !e.isPrimary) return;
     drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, on: false, swiped: false };
   };
   const move = (e: PointerEvent) => {

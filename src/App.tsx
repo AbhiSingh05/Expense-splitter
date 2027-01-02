@@ -6,6 +6,7 @@ import { BackupDialog } from "./components/BackupDialog";
 import { BottomNav, type View } from "./components/BottomNav";
 import { CategoryIcon } from "./components/CategoryIcon";
 import { Cross } from "./components/Dialog";
+import { ExpenseView } from "./components/ExpenseView";
 import { ExpenseDialog } from "./components/ExpenseDialog";
 import { blankGroup, GroupDialog, type GroupDraft } from "./components/GroupDialog";
 import { Footer } from "./components/Footer";
@@ -28,10 +29,11 @@ import { formatMoney, moneyInput } from "./lib/money";
 import { fingerprint, isDemo, loadMark, saveMark } from "./lib/backup";
 import { canMove, useCountUp, useFlip } from "./lib/motion";
 import { KEY, load, parseState, save, summaryText } from "./lib/store";
-import { type Group, type Payment, type State } from "./lib/types";
+import { type Expense, type Group, type Payment, type State } from "./lib/types";
 
 type Open =
   | { kind: "expense"; draft: ExpenseDraft }
+  | { kind: "view"; id: string }
   | { kind: "groups" }
   | { kind: "backup" }
   | { kind: "group"; draft: GroupDraft }
@@ -126,10 +128,14 @@ export default function App() {
   const about = group && cloud.info[group.id];
   const shared = mode === "cloud" && (about?.size ?? 1) > 1;
 
+  /** In a shared group, people can change only what they added. The server enforces it too. */
+  const canEdit = (id: string) => mode !== "cloud" || (about?.authors[id]?.can ?? true);
+  const viewed = open?.kind === "view" ? group?.expenses.find((e) => e.id === open.id) : undefined;
+
   // A friend deleted this group while a form for it was open.
   const showing = useRef(group?.id);
   useEffect(() => {
-    if (showing.current !== group?.id) setOpen((o) => (o && ["expense", "payment", "upi", "share", "invite"].includes(o.kind) ? null : o));
+    if (showing.current !== group?.id) setOpen((o) => (o && ["expense", "view", "payment", "upi", "share", "invite"].includes(o.kind) ? null : o));
     showing.current = group?.id;
   }, [group?.id]);
 
@@ -173,6 +179,7 @@ export default function App() {
   };
   /** Saved while typing, because opening a UPI app can close this page. */
   const rememberUpi = (id: string, upi: string) => {
+    if (about?.taken.includes(id)) return; // only they can change their own ID
     const old = group!.members.find((m) => m.id === id)?.upi ?? "";
     if (upi === old || (upi && !isUpiId(upi))) return;
     setToast(null); // an older Undo would bring the old ID back
@@ -250,7 +257,8 @@ export default function App() {
         <main>
           <Settle group={group} query={query} onPick={(q) => { setQuery(q); if (q) setView("expenses"); }} onShare={() => setOpen({ kind: "share" })} onUpi={(draft) => setOpen({ kind: "upi", draft })} onPay={(draft) => setOpen({ kind: "payment", draft })} onMessage={(text) => setToast({ text })} />
           <Records group={group} query={query} onQuery={setQuery}
-            onOpen={(draft) => setOpen({ kind: "expense", draft })}
+            canEdit={canEdit} shared={shared}
+            onOpen={(e) => setOpen(canEdit(e.id) ? { kind: "expense", draft: draftFrom(e, group.members) } : { kind: "view", id: e.id })}
             onRemove={(id) => edit((g) => ({ ...g, expenses: g.expenses.filter((e) => e.id !== id) }), "Expense deleted")}
             onRemovePayment={(id) => edit((g) => ({ ...g, payments: g.payments.filter((p) => p.id !== id) }), "Payment deleted")} />
         </main>
@@ -270,6 +278,7 @@ export default function App() {
           onRestore={(next, text) => { setQuery(""); setView("balances"); commit(next, text); }} />
       )}
 
+      {viewed && group && <ExpenseView expense={viewed} group={group} author={about?.authors[viewed.id]?.name ?? "a friend"} day={dateLabel(viewed.date)} onClose={() => setOpen(null)} />}
       {open?.kind === "expense" && group && (
         <ExpenseDialog draft={open.draft} members={group.members} onClose={() => setOpen(null)}
           onChange={(draft) => setOpen({ kind: "expense", draft })}
@@ -301,9 +310,9 @@ export default function App() {
       {group && mode === "cloud" && about && !about.claimed && (!open || open.kind === "who")
         && <WhoDialog key={group.id} group={group} cloud={cloud} onDone={() => setOpen(null)} />}
       {open?.kind === "about" && <AboutDialog onClose={() => setOpen(null)} />}
-      {open?.kind === "share" && group && <ShareDialog group={group} onUpi={rememberUpi} onClose={() => setOpen(null)} />}
+      {open?.kind === "share" && group && <ShareDialog group={group} taken={about?.taken ?? []} onUpi={rememberUpi} onClose={() => setOpen(null)} />}
       {open?.kind === "upi" && group && (
-        <UpiDialog draft={open.draft} group={group} onRecord={recordUpi} onClose={closeUpi}
+        <UpiDialog draft={open.draft} group={group} taken={about?.taken ?? []} onRecord={recordUpi} onClose={closeUpi}
           onChange={(draft) => { setOpen({ kind: "upi", draft }); rememberUpi(draft.to, draft.upi.trim()); }} />
       )}
 
@@ -455,12 +464,15 @@ interface RecordsProps {
   group: Group;
   query: string;
   onQuery: (q: string) => void;
-  onOpen: (d: ExpenseDraft) => void;
+  /** False for records that a friend added. */
+  canEdit: (id: string) => boolean;
+  shared: boolean;
+  onOpen: (e: Expense) => void;
   onRemove: (id: string) => void;
   onRemovePayment: (id: string) => void;
 }
 
-function Records({ group, query, onQuery, onOpen, onRemove, onRemovePayment }: RecordsProps) {
+function Records({ group, query, onQuery, canEdit, shared, onOpen, onRemove, onRemovePayment }: RecordsProps) {
   const name = nameIn(group);
   const days = useMemo(() => {
     const find = nameIn(group);
@@ -481,7 +493,7 @@ function Records({ group, query, onQuery, onOpen, onRemove, onRemovePayment }: R
         <h2>Expenses</h2>
         {any && <input id="search" type="search" aria-label="Search expenses" placeholder="Search by name, person or category" value={query} onChange={(e) => onQuery(e.target.value)} />}
       </div>
-      {any && <p className="swipe-hint">Swipe a row left to delete it, or tap an expense to edit it.</p>}
+      {any && <p className="swipe-hint">{shared ? "Tap an expense to open it. You can change or delete the ones you added." : "Swipe a row left to delete it, or tap an expense to edit it."}</p>}
       {!any && <p className="calm">No expenses yet. Add the first one and choose who shares it.</p>}
       {any && !days.length && <p className="calm">Nothing matches “{query}”.</p>}
       {days.map(([date, rows], i) => (
@@ -491,19 +503,19 @@ function Records({ group, query, onQuery, onOpen, onRemove, onRemovePayment }: R
           </h3>
           <ul>
             {rows.map(({ expense: e, payment: p }) => e ? (
-              <SwipeRow key={e.id} id={e.id} onDelete={() => onRemove(e.id)}>
-                <button className="row" onClick={() => onOpen(draftFrom(e, group.members))}>
+              <SwipeRow key={e.id} id={e.id} locked={!canEdit(e.id)} onDelete={() => onRemove(e.id)}>
+                <button className="row" onClick={() => onOpen(e)}>
                   <CategoryIcon name={e.category} />
                   <span><b>{e.title}</b><small><Avatar members={group.members} id={e.paidBy} />{name(e.paidBy)} paid, {e.bill ? `${e.bill.items.length} item${e.bill.items.length === 1 ? "" : "s"}, ` : ""}split {Object.keys(e.split).length === 1 ? `to ${name(Object.keys(e.split)[0]!)}` : `${Object.keys(e.split).length} ways`}</small></span>
                   <span><b>{formatMoney(e.amount)}</b><small>{sharesOf(e)[group.me] ? `${name(group.me) === "You" ? "Your" : `${name(group.me)}'s`} share ${formatMoney(sharesOf(e)[group.me]!)}` : "Not in this one"}</small></span>
                 </button>
               </SwipeRow>
             ) : p && (
-              <SwipeRow key={p.id} id={p.id} onDelete={() => onRemovePayment(p.id)}><div className="row paid">
+              <SwipeRow key={p.id} id={p.id} locked={!canEdit(p.id)} onDelete={() => onRemovePayment(p.id)}><div className="row paid">
                 <svg className="cat" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
                 <span><b>{name(p.from)} paid {name(p.to)}</b><small>{p.ref ? `UPI no. ${p.ref}` : "Payment"}</small></span>
                 <span><b>{formatMoney(p.amount)}</b></span>
-                <button className="icon" aria-label={`Delete payment from ${name(p.from)} to ${name(p.to)}`} onClick={() => onRemovePayment(p.id)}><Cross /></button>
+                {canEdit(p.id) && <button className="icon" aria-label={`Delete payment from ${name(p.from)} to ${name(p.to)}`} onClick={() => onRemovePayment(p.id)}><Cross /></button>}
               </div></SwipeRow>
             ))}
           </ul>

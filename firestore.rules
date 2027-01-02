@@ -2,6 +2,9 @@ rules_version = '2';
 
 // A group is one document. Only the people listed in "uids" can read or change it.
 // Someone new gets in only with the token of an invite that a member made.
+//
+// Expenses and payments are kept per author, as expenses.<uid>.<id>, so each person can change only their own.
+// Only the person behind a name can change that name or its UPI ID. Names nobody has claimed are open to all members.
 service cloud.firestore {
   match /databases/{db}/documents {
     function signedIn() { return request.auth != null; }
@@ -23,7 +26,9 @@ service cloud.firestore {
       allow create: if signedIn() && wellFormed(request.resource.data)
         && request.resource.data.owner == me()
         && request.resource.data.uids == [me()]
-        && request.resource.data.people.keys().hasOnly([me()]);
+        && request.resource.data.people.keys().hasOnly([me()])
+        && request.resource.data.expenses.keys().hasOnly([me()])
+        && request.resource.data.payments.keys().hasOnly([me()]);
 
       allow update: if signedIn() && wellFormed(request.resource.data)
         && request.resource.data.owner == resource.data.owner
@@ -38,7 +43,20 @@ service cloud.firestore {
       function edits() {
         return me() in resource.data.uids
           && request.resource.data.uids == resource.data.uids
-          && changedPeople().hasOnly([me()]);
+          && changedPeople().hasOnly([me()])
+          && ownRecords(request.resource.data.expenses, resource.data.expenses)
+          && ownRecords(request.resource.data.payments, resource.data.payments)
+          && !request.resource.data.members.diff(resource.data.members).affectedKeys().hasAny(claimedByOthers())
+          && !(request.resource.data.people.get(me(), '') in claimedByOthers());
+      }
+      function claimedByOthers() {
+        return resource.data.people.values().toSet().difference([resource.data.people.get(me(), '')].toSet());
+      }
+      // The owner may also tidy up records of people who have left.
+      function ownRecords(after, before) {
+        let others = after.diff(before).affectedKeys().difference([me()].toSet());
+        return after.get(me(), {}) is map
+          && (others.size() == 0 || (me() == resource.data.owner && !others.hasAny(resource.data.uids)));
       }
       function joins(id) {
         return !(me() in resource.data.uids)

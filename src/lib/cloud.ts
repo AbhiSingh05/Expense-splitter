@@ -15,7 +15,9 @@ import type { Expense, Group, Member, Payment } from "./types";
 export interface Person { uid: string; name: string; email: string; photo: string | null }
 export type Sync = "synced" | "saving" | "offline";
 /** What the cloud knows about a group beyond its accounts. */
-export interface Info { owner: boolean; size: number; claimed: boolean; taken: string[]; invite: string | null }
+export interface Info { owner: boolean; size: number; claimed: boolean; taken: string[]; invite: string | null; authors: Record<string, Author> }
+/** Who added a record. "can" is whether the person signed in may change it. */
+export interface Author { name: string; can: boolean }
 
 export interface Listener {
   onUser: (person: Person | null) => void;
@@ -43,21 +45,36 @@ const stampOf = (id: string) => {
   return madeAt.get(id)!;
 };
 /**
- * A record is stored as text under its own key in the group's document. Two people can then add at the
- * same moment without a clash, and each record costs two index entries instead of dozens.
+ * A record is stored as text at expenses.<author>.<id>. Two people can then add at the same moment without a
+ * clash, the security rules can tell whose record it is, and each one costs two index entries instead of dozens.
  */
-const pack = (r: Expense | Payment) => JSON.stringify({ at: stampOf(r.id), r });
+const pack = (r: Expense | Payment, shownAs = r.id) => JSON.stringify({ at: stampOf(shownAs), r });
 const packMember = (m: Member, order: number) => ({ name: m.name, order, ...(m.upi && { upi: m.upi }) });
 
-function unpack<T extends { id: string }>(map: unknown): T[] {
+/** Where each record on screen is stored. */
+const places = new Map<string, { author: string; key: string; old: boolean }>();
+
+/** The first version kept records without an author. They count as the owner's. */
+const isOld = (key: string, value: unknown, uids: string[]) => typeof value === "string" && !uids.includes(key);
+
+function unpack<T extends { id: string }>(map: unknown, owner: string, uids: string[], authors: Map<string, string>): T[] {
   const rows: { at: number; r: T }[] = [];
-  for (const [id, text] of Object.entries((map ?? {}) as Record<string, unknown>)) {
+  const add = (author: string, key: string, text: unknown, old = false) => {
     try {
       const row = JSON.parse(text as string) as { at: number; r: T };
-      if (row.r.id !== id || !Number.isFinite(row.at)) continue;
+      if (row.r.id !== key || !Number.isFinite(row.at) || (old && authors.get(key) === author)) return;
+      // Someone could save a record under an id that is already in use. Show both, so neither can hide the other.
+      const id = authors.has(key) ? `${key}~${author}` : key;
+      authors.set(id, author);
+      places.set(id, { author, key, old });
       madeAt.set(id, row.at);
-      rows.push(row);
+      rows.push({ at: row.at, r: { ...row.r, id } });
     } catch { /* skip a record that is not ours */ }
+  };
+  const entries = Object.entries((map ?? {}) as Record<string, unknown>).sort(([a], [b]) => Number(b === owner) - Number(a === owner));
+  for (const [key, value] of entries) {
+    if (isOld(key, value, uids)) add(owner, key, value, true);
+    else if (value && typeof value === "object") for (const [id, text] of Object.entries(value)) add(key, id, text);
   }
   return rows.sort((a, b) => a.at - b.at || a.r.id.localeCompare(b.r.id)).map((x) => x.r);
 }
@@ -66,7 +83,8 @@ function read(id: string, d: DocumentData): { group: Group; info: Info } {
   const members: Member[] = Object.entries((d.members ?? {}) as Record<string, { name?: unknown; order?: unknown; upi?: unknown }>)
     .sort(([a, x], [b, y]) => Number(x.order) - Number(y.order) || a.localeCompare(b))
     .map(([mid, m]) => ({ id: mid, name: String(m.name ?? "?"), ...(typeof m.upi === "string" && { upi: m.upi }) }));
-  let expenses = unpack<Expense>(d.expenses), payments = unpack<Payment>(d.payments);
+  const uids = d.uids as string[], owner = d.owner as string, by = new Map<string, string>();
+  let expenses = unpack<Expense>(d.expenses, owner, uids, by), payments = unpack<Payment>(d.payments, owner, uids, by);
   // A person can be removed on one phone while another phone, offline, adds an expense with them.
   const used = [...expenses.flatMap((e) => [e.paidBy, ...Object.keys(e.split ?? {}), ...(e.bill?.items ?? []).flatMap((x) => x.who)]), ...payments.flatMap((p) => [p.from, p.to])];
   for (const mid of new Set(used)) if (typeof mid === "string" && !members.some((m) => m.id === mid)) members.push({ id: mid, name: "Removed person" });
@@ -77,9 +95,13 @@ function read(id: string, d: DocumentData): { group: Group; info: Info } {
   const taken = Object.entries(people).filter(([u]) => u !== uid() && (d.uids as string[]).includes(u)).map(([, mid]) => mid);
   const mine = people[uid()];
   const claimed = !!mine && ids.has(mine);
+  const authors = Object.fromEntries([...by].map(([rid, author]) => [rid, {
+    name: members.find((m) => m.id === people[author])?.name ?? (uids.includes(author) ? "a friend" : "someone who left"),
+    can: author === uid() || (owner === uid() && !uids.includes(author)),
+  }]));
   return {
     group: { id, name: String(d.name), me: claimed ? mine : (members.find((m) => !taken.includes(m.id)) ?? members[0]!).id, members, expenses, payments },
-    info: { owner: d.owner === uid(), size: (d.uids as string[]).length, claimed, taken, invite: (d.invite as string | null | undefined) ?? null },
+    info: { owner: d.owner === uid(), size: (d.uids as string[]).length, claimed, taken, invite: (d.invite as string | null | undefined) ?? null, authors },
   };
 }
 
@@ -87,9 +109,20 @@ function write(g: Group): DocumentData {
   return {
     v: 1, name: g.name, owner: uid(), uids: [uid()], people: { [uid()]: g.me }, invite: null, createdAt: stampOf(g.id),
     members: Object.fromEntries(g.members.map((m, i) => [m.id, packMember(m, i)])),
-    expenses: Object.fromEntries(g.expenses.map((e) => [e.id, pack(e)])),
-    payments: Object.fromEntries(g.payments.map((p) => [p.id, pack(p)])),
+    expenses: { [uid()]: Object.fromEntries(g.expenses.map((e) => [e.id, pack(e)])) },
+    payments: { [uid()]: Object.fromEntries(g.payments.map((p) => [p.id, pack(p)])) },
   };
+}
+
+/** The owner's app moves records from the first version under the owner's name, once. */
+const upgraded = new Set<string>();
+function upgrade(id: string, d: DocumentData) {
+  if (d.owner !== uid() || upgraded.has(id)) return;
+  const fields = (["expenses", "payments"] as const).flatMap((list) => Object.entries((d[list] ?? {}) as Record<string, unknown>)
+    .filter(([key, value]) => isOld(key, value, d.uids as string[]))
+    .flatMap(([key, value]) => [new FieldPath(list, key), deleteField(), new FieldPath(list, uid(), key), value]));
+  upgraded.add(id);
+  if (fields.length) void updateDoc(groupRef(id), fields[0] as FieldPath, fields[1], ...fields.slice(2)).catch(() => { /* tried again next time */ });
 }
 
 let listener: Listener;
@@ -104,6 +137,7 @@ function listen() {
     const emit = () => {
       const all = snap.docs.filter((x) => Object.keys((x.data().members ?? {}) as object).length)
         .sort((a, b) => a.data().createdAt - b.data().createdAt).map((x) => read(x.id, x.data()));
+      if (!snap.metadata.fromCache && !snap.metadata.hasPendingWrites) snap.docs.forEach((x) => upgrade(x.id, x.data()));
       info = Object.fromEntries(all.map((x) => [x.group.id, x.info]));
       const waiting = snap.metadata.hasPendingWrites || snap.metadata.fromCache;
       listener.onGroups(all.map((x) => x.group), info, !navigator.onLine ? "offline" : waiting ? "saving" : "synced");
@@ -168,7 +202,10 @@ export function push(changes: Change[], after: Group[]) {
     const fields: [FieldPath, unknown][] = [];
     for (const c of mine) {
       if (c.kind !== "group") {
-        fields.push([new FieldPath(c.kind === "expense" ? "expenses" : "payments", c.id), c.after ? pack(c.after) : deleteField()]);
+        const { author, key, old } = places.get(c.id) ?? { author: uid(), key: c.id, old: false };
+        const list = c.kind === "expense" ? "expenses" : "payments";
+        if (old) fields.push([new FieldPath(list, key), deleteField()]);
+        fields.push([new FieldPath(list, author, key), c.after ? pack({ ...c.after, id: key }, c.id) : deleteField()]);
         continue;
       }
       const a = c.before!, b = c.after!;

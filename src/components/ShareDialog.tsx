@@ -6,11 +6,11 @@ import { isUpiId } from "../lib/upi";
 import { Dialog } from "./Dialog";
 
 interface Card { key: string; file: File; url: string }
-interface Props { group: Group; onUpi: (id: string, upi: string) => void; onClose: () => void }
+interface Props { group: Group; taken: string[]; onUpi: (id: string, upi: string) => void; onClose: () => void }
 
 const canCopy = () => typeof ClipboardItem !== "undefined" && !!navigator.clipboard?.write;
 
-export function ShareDialog({ group, onUpi, onClose }: Props) {
+export function ShareDialog({ group, taken, onUpi, onClose }: Props) {
   const asks = useMemo(() => asksOf(group), [group]);
   const text = shareText(group, asks);
   const [cards, setCards] = useState<Card[]>([]);
@@ -67,7 +67,8 @@ export function ShareDialog({ group, onUpi, onClose }: Props) {
       <p role="alert" className="error">{error}</p>
       <button className="main">{!ready ? "Send text only" : sheet ? "Share QR and text" : !phone && cards.length === 1 && canCopy() ? "Copy QR and open WhatsApp" : "Open WhatsApp"}</button>
     </>}>
-      {missing.map((m) => (
+      {missing.map((m) => taken.includes(m.id)
+        ? <p key={m.id} className="hint">{m.name} has not added a UPI ID yet, so there is no QR for them. They can add it under Edit group.</p> : (
         <label key={m.id}>{m.id === group.me ? "Your UPI ID" : `UPI ID of ${m.name}`}
           <input id={`share-${m.id}`} type="text" inputMode="email" autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="name@bank, needed for the QR"
             value={ids[m.id] ?? m.upi ?? ""} onChange={(e) => { setIds({ ...ids, [m.id]: e.target.value }); if (isUpiId(e.target.value)) onUpi(m.id, e.target.value.trim()); }} />

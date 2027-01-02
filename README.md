@@ -46,6 +46,8 @@ npm run dev
 - **Edits travel as small changes** (`src/lib/changes.ts`), not as copies of the whole group. Undo uses the same changes, so it
   never removes what a friend added meanwhile.
 - **Offline first.** Firestore keeps a local copy and sends edits when the connection returns.
+- **People change only what they added.** Records are stored per author (`expenses.<uid>.<id>`), which lets the rules check it
+  without reading the record. Someone who joined also controls their own name and UPI ID.
 - **Access is enforced on the server** by `firestore.rules`. Only members can read a group, and joining needs the token of an
   invite that a member made and can turn off.
 - **Firebase loads only for people who sign in**, so everyone else downloads about a third of the code.
